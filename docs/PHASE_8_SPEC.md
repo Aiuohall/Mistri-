@@ -16,6 +16,7 @@ The development sandbox exercises the cash job and manual bKash top-up workflow 
 - The mechanic proposes a new sequential version for every price change. Only the owning customer can accept the current version. A proposed replacement leaves the existing agreement in force until acceptance. During work, accepting a replacement adjusts the hold atomically. If the increase cannot be funded, the previous agreement and hold still apply.
 - Starting work requires an accepted current quote and enough available funds. Completion posts the held amount once, including on retries. Cash confirmation records the customer payment separately. Jobs created before enablement continue through the original cash workflow.
 - An admin can cancel an abandoned in-progress test job and release its hold after reviewing it. Holds have no automatic expiry. A post-completion dispute can reverse the full commission once. Both commands record actor, timestamp, job and reason. The refund changes the mechanic's balance and leaves the customer's cash record intact.
+- Submitting a top-up fixes its owner, reference and amount. The database allows one transition from pending to approved or rejected and preserves the submission and its final decision.
 - Disabling the sandbox pauses wallet writes and priced mechanic transitions. Re-enabling it resumes from the saved state. The migration refuses to remove populated settlement data. Use a tested backup or forward migration for recovery.
 
 ## API

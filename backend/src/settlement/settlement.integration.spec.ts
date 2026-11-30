@@ -88,6 +88,29 @@ const connection = process.env.MISTRI_PHASE8_TEST_DATABASE_URL;
   const complete = (id: string) =>
     jobs.transitionAsMechanic(mechanic, id, { action: Action.COMPLETE });
 
+  it('preserves the submitted transfer details and final operator decision', async () => {
+    for (const status of ['approved', 'rejected'] as const) {
+      const reference = randomUUID().replaceAll('-', '');
+      const row = await settlement.submit(mechanic, 500, reference);
+      await expect(
+        db.query('UPDATE wallet_topups SET amount=501 WHERE id=$1', [row.id]),
+      ).rejects.toThrow('immutable');
+      await settlement.decide(admin, row.id, status, 'Checked fixture statement');
+      await expect(
+        db.query("UPDATE wallet_topups SET status='pending' WHERE id=$1", [row.id]),
+      ).rejects.toThrow('immutable');
+      await expect(db.query('DELETE FROM wallet_topups WHERE id=$1', [row.id])).rejects.toThrow(
+        'immutable',
+      );
+      expect(await settlement.submit(mechanic, 500, reference)).toMatchObject({
+        id: row.id,
+        status,
+      });
+    }
+    expect(await settlement.wallet(mechanic)).toMatchObject({ balance: '500' });
+    expect(await settlement.reconcile()).toEqual([]);
+  });
+
   it('verifies deposits once, rejects conflicting references, and checks current staff role', async () => {
     const reference = randomUUID().replaceAll('-', '');
     const row = await settlement.submit(mechanic, 500, reference);
