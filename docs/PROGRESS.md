@@ -2,8 +2,8 @@
 
 ## Current phase
 
-**Phase 8 pricing and wallet accounting is implemented for the local sandbox.**
-Live provider operations and the signed-in native-device acceptance run remain pending.
+**Phase 8 pricing and wallet accounting passed local sandbox acceptance on 2026-12-01.**
+The signed-in native-device walkthrough and live-provider verification remain pending.
 
 ### Completed
 
@@ -155,11 +155,22 @@ Live provider operations and the signed-in native-device acceptance run remain p
   LAN address both returned HTTP 200. The signed-in two-device job walkthrough,
   including background push delivery and opening the job from a notification, remains pending.
 
-## Next phase
+### Phase 8 verified locally
 
-Phase 8 adds bilingual quote proposal and acceptance, commission reservations, one debit
-on completion, test top-ups, audited reversals and wallet reconciliation. See the
-[Phase 8 setup and acceptance notes](PHASE_8_SPEC.md).
+- Applied both Phase 8 migrations to the local Docker development database. The top-up migration
+  preserves submitted transfer details and allows one decision per submission. Regression tests
+  cover approved and rejected transfers, deletion attempts and retries.
+- Exercised the built API over loopback with signed customer, mechanic and admin test sessions.
+  An unfunded job could not start. An expired session received HTTP 401 on top-up approval and
+  a customer received HTTP 403. Approval funded a ৳10 hold for a ৳100 cash job.
+- Retrying completion produced one commission debit. The customer confirmed cash, the admin
+  reversed the fee, and wallet reconciliation returned zero discrepancies.
+- Passed all 45 backend tests, including six Phase 8 and five Phase 7 PostGIS integration tests,
+  and all 54 mobile tests. Lint, formatting, backend build, mobile typecheck and web export passed.
+- The [Phase 8 acceptance notes](PHASE_8_SPEC.md) cover the bilingual device walkthrough,
+  pilot commission and dispute decisions, and operator verification against a provider statement.
+
+## Next phase
 
 Complete the live Supabase/API and physical-device acceptance checks for Phases 5–8,
 including push delivery and the two-account quote flow. Phase 9 adds the staff console.
