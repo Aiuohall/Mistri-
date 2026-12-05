@@ -41,7 +41,8 @@ Redeploy after saving environment variables. Open `/health` on Render first to w
 - **Git revision:** `c1cb89c` (`main`, Phase 9 PR #7)
 - **Database:** Dedicated Supabase staging project (`postgis` and `uuid-ossp` enabled, Data API disabled, connected via IPv4 Session pooler). All 8 migrations applied through `AddOperations1763670000000`.
 - **Render API:** `https://mistri-api-staging.onrender.com` — live on Node Free instance. `GET /health` returned HTTP 200 with `{"status":"ok","service":"mistri-api","timestamp":"2026-12-05T11:10:37.858Z"}`.
-- **Vercel admin:** Deployed from `admin/` on `c1cb89c`, connected to staging Supabase Auth and `https://mistri-api-staging.onrender.com`. Verified Staff sign-in screen renders and rejects invalid credentials cleanly. Authenticated staff role walkthrough and audit export remain pending.
+- **Vercel admin:** Deployed from `admin/` on `c1cb89c`, connected to staging Supabase Auth and `https://mistri-api-staging.onrender.com`. Verified Staff sign-in screen renders and rejects invalid credentials cleanly.
+- **Staging staff sign-in check:** Created separate `verification`, `support`, and `finance` accounts in staging Supabase Auth and assigned single-scope `admin` roles in `public.users`. Verified each account only sees its authorized tabs on Vercel, confirmed `read.audit` entries appear with staff UUIDs, confirmed `mistri-audit.json` downloads, confirmed production mode disables the sandbox `Wallet top-ups` queue, and verified sign-out. Write decisions against real staging records and Supabase staff account recovery remain pending.
 
 ## Local database restore
 
