@@ -1,0 +1,107 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'feature/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Build, lint, and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci_postgis_test_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Create isolated PostGIS test databases
+        run: |
+          node -e '
+            const { Client } = require("pg");
+            (async () => {
+              const base = "postgresql://postgres:ci_postgis_test_password@127.0.0.1:5432/";
+              const dbs = [
+                "mistri_phase7_test_ci",
+                "mistri_phase8_test_ci",
+                "mistri_phase9_test_ci",
+              ];
+              const root = new Client({ connectionString: base + "postgres" });
+              await root.connect();
+              for (const name of dbs) {
+                await root.query(`CREATE DATABASE ${name}`);
+              }
+              await root.end();
+              for (const name of dbs) {
+                const client = new Client({ connectionString: base + name });
+                await client.connect();
+                await client.query("CREATE EXTENSION IF NOT EXISTS postgis");
+                await client.query("CREATE EXTENSION IF NOT EXISTS \"uuid-ossp\"");
+                await client.end();
+              }
+            })().catch((err) => {
+              console.error(err);
+              process.exit(1);
+            });
+          '
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Run workspace lint
+        run: npm run lint
+
+      - name: Build backend
+        run: npm run build --workspace=backend
+
+      - name: Build and typecheck admin console
+        run: |
+          npm run build --workspace=admin
+          npm run typecheck --workspace=admin
+
+      - name: Typecheck and export mobile web build
+        run: |
+          npm run typecheck --workspace=mobile
+          npm run build --workspace=mobile
+
+      - name: Run backend unit and PostGIS integration tests
+        env:
+          MISTRI_PHASE7_TEST_DATABASE_URL: postgresql://postgres:ci_postgis_test_password@127.0.0.1:5432/mistri_phase7_test_ci
+          MISTRI_PHASE8_TEST_DATABASE_URL: postgresql://postgres:ci_postgis_test_password@127.0.0.1:5432/mistri_phase8_test_ci
+          MISTRI_PHASE9_TEST_DATABASE_URL: postgresql://postgres:ci_postgis_test_password@127.0.0.1:5432/mistri_phase9_test_ci
+        run: npm run test --workspace=backend -- --testTimeout=30000
+
+      - name: Run mobile tests
+        run: npm run test --workspace=mobile

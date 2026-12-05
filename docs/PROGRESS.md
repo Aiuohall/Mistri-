@@ -2,7 +2,7 @@
 
 ## Current phase
 
-**Phase 10 is in progress (started 2026-12-05). Local database restore passed and staging API (Render) + admin console (Vercel) are live on `c1cb89c`.** Authenticated staging staff walkthrough and recovery, the signed-in native-device walkthrough, staging backup restore/rollback, and live-provider verification remain pending.
+**Phase 10 is in progress (started 2026-12-05). Local database restore passed, staging API (Render) + admin console (Vercel) are live on `c1cb89c`, and role-scoped staging staff sign-in and audit export passed.** Staging staff write decisions and account recovery, the signed-in native-device walkthrough, staging backup restore/rollback, and live-provider verification remain pending.
 
 ### Completed
 
@@ -182,7 +182,9 @@
 - Rehearsed against the Phase 9 application revision `de50104` in a disposable PostgreSQL 16/PostGIS 3.4 container. All four staff API integration tests passed and populated synthetic records.
 - Restored the archive into an empty database. All rows matched across eight checked tables, including eight migrations, one service request, one wallet entry and 15 staff audit entries. PostGIS responded after restore. The restore command took 3.36 seconds on this fixture.
 - Deployed staging API (`https://mistri-api-staging.onrender.com`) on Render Free from `main` (`c1cb89c`) against a dedicated Supabase staging project (PostGIS + `uuid-ossp` enabled, Data API disabled, IPv4 Session pooler). All eight migrations applied cleanly through `AddOperations1763670000000` and `GET /health` returned HTTP 200 (`status: ok`, `service: mistri-api`).
-- Connected the Vercel staging admin console (`admin/`) to staging Supabase Auth and the Render API and confirmed the **Staff sign-in** screen renders and validates credentials against Supabase Auth.
+- Connected the Vercel staging admin console (`admin/`) to staging Supabase Auth and the Render API. Verified separate `verification`, `support`, and `finance` staff accounts sign in with role-isolated queues, immutable `read.audit` entries, JSON audit download, production sandbox blocking on `Wallet top-ups`, and clean sign-out.
+- Added a separate `GET /health/ready` PostgreSQL/PostGIS readiness endpoint (HTTP 200 when healthy, HTTP 503 on database failure) while keeping `GET /health` DB-free for process liveness, and added the clean-install GitHub Actions CI workflow (`.github/workflows/ci.yml`) with a PostGIS 16 service container running Phase 7–9 integration suites.
+- Local verification passed Prettier, workspace lint, backend/admin/mobile TypeScript checks, 37 backend unit tests (including 4 health/readiness tests), and 54 mobile tests.
 - The [Phase 10 guide](PHASE_10_SPEC.md) includes the Render/Vercel setup, deployment record, repeatable restore drill and remaining staging and pilot checks.
 
 ## Next checkpoint

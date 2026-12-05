@@ -11,4 +11,5 @@ admin/tsconfig.tsbuildinfo
 *.log
 .DS_Store
 google-services.json
+*.pdf
 
