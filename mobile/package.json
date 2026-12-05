@@ -16,6 +16,15 @@
   "jest": {
     "preset": "jest-expo"
   },
+  "expo": {
+    "autolinking": {
+      "exclude": [
+        "react-native-reanimated",
+        "react-native-worklets",
+        "react-native-gesture-handler"
+      ]
+    }
+  },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",
     "expo": "^58.0.26",

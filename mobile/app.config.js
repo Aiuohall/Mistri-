@@ -6,6 +6,10 @@ export default ({ config }) => {
 
   return {
     ...config,
+    extra: {
+      ...(config.extra ?? {}),
+      mapsConfigured: Boolean(androidGoogleMapsApiKey),
+    },
     ...(googleServicesFile ? { android: { ...config.android, googleServicesFile } } : {}),
     plugins: [
       ...(config.plugins ?? []),

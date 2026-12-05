@@ -17,33 +17,37 @@ type LocationTaskPayload = {
 };
 
 if (Platform.OS !== 'web' && typeof TaskManager.defineTask === 'function') {
-  TaskManager.defineTask<LocationTaskPayload>(MECHANIC_LOCATION_TASK, async ({ data, error }) => {
-    if (error || !auth || !data?.locations?.length) return;
-    const latest = data.locations[data.locations.length - 1];
-    const { latitude, longitude } = latest.coords;
-    if (!isValidCoordinate(latitude, longitude)) return;
-    const trackingOwner = await SecureStore.getItemAsync(TRACKING_OWNER_KEY);
-    if (!trackingOwner) return;
-    const api = createApi(apiUrl, async () => {
-      const session = (await auth?.auth.getSession())?.data.session;
-      const owner = await SecureStore.getItemAsync(TRACKING_OWNER_KEY);
-      return session && owner === trackingOwner && owner === session.user.id
-        ? session.access_token
-        : undefined;
-    });
-    try {
-      await api('/mechanics/me/location', { latitude, longitude }, 'PUT');
-    } catch (failure) {
-      if (
-        failure instanceof ApiError &&
-        failure.status === 403 &&
-        (await SecureStore.getItemAsync(TRACKING_OWNER_KEY)) === trackingOwner
-      ) {
-        await stopMechanicBackgroundLocation();
+  try {
+    TaskManager.defineTask<LocationTaskPayload>(MECHANIC_LOCATION_TASK, async ({ data, error }) => {
+      if (error || !auth || !data?.locations?.length) return;
+      const latest = data.locations[data.locations.length - 1];
+      const { latitude, longitude } = latest.coords;
+      if (!isValidCoordinate(latitude, longitude)) return;
+      const trackingOwner = await SecureStore.getItemAsync(TRACKING_OWNER_KEY);
+      if (!trackingOwner) return;
+      const api = createApi(apiUrl, async () => {
+        const session = (await auth?.auth.getSession())?.data.session;
+        const owner = await SecureStore.getItemAsync(TRACKING_OWNER_KEY);
+        return session && owner === trackingOwner && owner === session.user.id
+          ? session.access_token
+          : undefined;
+      });
+      try {
+        await api('/mechanics/me/location', { latitude, longitude }, 'PUT');
+      } catch (failure) {
+        if (
+          failure instanceof ApiError &&
+          failure.status === 403 &&
+          (await SecureStore.getItemAsync(TRACKING_OWNER_KEY)) === trackingOwner
+        ) {
+          await stopMechanicBackgroundLocation();
+        }
+        // Expected 400 throttle/distance rejections or offline errors are ignored in background tasks.
       }
-      // Expected 400 throttle/distance rejections or offline errors are ignored in background tasks.
-    }
-  });
+    });
+  } catch {
+    // Prevent task registration errors from blocking app startup.
+  }
 }
 
 export function isBackgroundLocationSupported(): boolean {
