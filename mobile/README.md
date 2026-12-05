@@ -9,6 +9,26 @@ Restrict the key to Maps SDK for Android and the app's package name and signing
 certificate. The key is embedded in the Android binary. See the
 [Expo Maps setup instructions](https://docs.expo.dev/versions/v58.0.0/sdk/map-view/).
 
+## Run on a physical phone
+
+### Option 1: Instant preview with Expo Go (same Wi-Fi)
+
+1. Install **Expo Go** on Android (Play Store) or iPhone (App Store) and connect your phone to the same Wi-Fi as your PC.
+2. Confirm `mobile/.env` points `EXPO_PUBLIC_API_URL` at your reachable API (for staging: `https://mistri-api-staging.onrender.com`).
+3. Run `npm run start --workspace=mobile` from the repository root and scan the QR code or enter the printed `exp://<pc-lan-ip>:8081` URL in Expo Go.
+
+### Option 2: Installable Android APK via EAS Build
+
+Use [mobile/eas.json](eas.json) when testing standalone native maps, background location, and push notifications without your PC running:
+
+```powershell
+cd mobile
+npx eas-cli login
+npx eas-cli build -p android --profile preview
+```
+
+Download the finished `.apk` link from Expo onto your Android phone and install it.
+
 Expo SDK 58, React Native, and Expo Router customer application with English and
 Bangla interfaces. Customers can sign in with email/password, add vehicles, request
 roadside help using foreground location, view requests, cancel open requests, and

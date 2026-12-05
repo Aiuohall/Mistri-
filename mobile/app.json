@@ -6,6 +6,12 @@
     "orientation": "portrait",
     "scheme": "mistri",
     "userInterfaceStyle": "light",
+    "ios": {
+      "bundleIdentifier": "com.aiuohall.mistri"
+    },
+    "android": {
+      "package": "com.aiuohall.mistri"
+    },
     "plugins": [
       "expo-router",
       [
