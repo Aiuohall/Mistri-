@@ -42,7 +42,15 @@ Redeploy after saving environment variables. Open `/health` on Render first to w
 - **Database:** Dedicated Supabase staging project (`postgis` and `uuid-ossp` enabled, Data API disabled, connected via IPv4 Session pooler). All 8 migrations applied through `AddOperations1763670000000`.
 - **Render API:** `https://mistri-api-staging.onrender.com` — live on Node Free instance. `GET /health` returned HTTP 200 with `{"status":"ok","service":"mistri-api","timestamp":"2026-12-05T11:10:37.858Z"}`.
 - **Vercel admin:** Deployed from `admin/` on `c1cb89c`, connected to staging Supabase Auth and `https://mistri-api-staging.onrender.com`. Verified Staff sign-in screen renders and rejects invalid credentials cleanly.
-- **Staging staff sign-in check:** Created separate `verification`, `support`, and `finance` accounts in staging Supabase Auth and assigned single-scope `admin` roles in `public.users`. Verified each account only sees its authorized tabs on Vercel, confirmed `read.audit` entries appear with staff UUIDs, confirmed `mistri-audit.json` downloads, confirmed production mode disables the sandbox `Wallet top-ups` queue, and verified sign-out. Write decisions against real staging records and Supabase staff account recovery remain pending.
+- **Staging staff sign-in & end-to-end staging workflow check:** Created separate `verification`, `support`, and `finance` accounts plus `customer-staging@example.com` and `mechanic-staging@example.com` in staging Supabase Auth. Verified:
+  - Role-isolated admin queues and sign-out across all 3 staff accounts, plus production sandbox blocking on `Wallet top-ups`.
+  - Unverified mechanic (`Dhaka Test Garage`) blocked from going online until `verify-staging@example.com` approved them in Vercel Admin (logged in `operations_audit` and exported via `mistri-audit.json`).
+  - Full customer-to-mechanic staging job lifecycle (`open → assigned → en_route → arrived → in_progress → completed → paid`), two-way job chat (read-only after completion), Bangla/English toggle, and 5-star review submission.
+  - Support staff (`support-staging@example.com`) opened & resolved a dispute, reported & moderated the review, and verified all 4 decisions in Audit history + `mistri-audit.json` export.
+- **Pre-pilot product improvements implemented from staging review:**
+  1. **Automated review triage & ops alerts:** `EngagementService.review` now opens a review alert in `operations_cases` automatically for 1–3 star ratings and records an auto-cleared `dismissed` review entry for 4–5 star ratings (without auto-closing manually opened disputes). `GET /operations/alerts` surfaces open review/dispute/mechanic counts in an Operations alert banner and tab counters in the admin console.
+  2. **Human-readable PDF audit export:** `/audit-export` now generates a clean multi-page A4 PDF (`mistri-audit-<scope>.pdf`) with readable action titles and Dhaka timestamps by default (`?format=json` remains available for machine export).
+  3. **Customer & mechanic work history:** Added bilingual **Job history** (`কাজের ইতিহাস`) tabs on both customer and mechanic screens displaying completed, paid, and cancelled engagements with timestamps, mechanic/vehicle details, and read-only chat/review access.
 
 ## Local database restore
 

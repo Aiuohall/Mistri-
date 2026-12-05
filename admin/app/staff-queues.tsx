@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { formatAuditAction, formatDhakaTime } from './audit-pdf';
 import { apiRequest } from './session';
 import { recordDecision } from './actions';
 
@@ -184,12 +185,21 @@ export async function Audit({
   const data: { items: Event[]; next: string | null } | null = res?.ok ? await res.json() : null;
   const exportQuery = new URLSearchParams(query);
   if (data?.items.length) exportQuery.set('ids', data.items.map((event) => event.id).join(','));
+  const pdfExportQuery = new URLSearchParams(exportQuery);
+  pdfExportQuery.set('format', 'pdf');
+  const jsonExportQuery = new URLSearchParams(exportQuery);
+  jsonExportQuery.set('format', 'json');
   return (
     <section>
       <div className="heading">
         <h1>Audit history</h1>
         {!!data?.items.length && (
-          <a href={'/audit-export?' + exportQuery}>Download this page (JSON)</a>
+          <div className="controls">
+            <a className="button-link" href={'/audit-export?' + pdfExportQuery}>
+              Download this page (PDF)
+            </a>
+            <a href={'/audit-export?' + jsonExportQuery}>JSON</a>
+          </div>
         )}
       </div>
       <form method="get" className="filters">
@@ -212,10 +222,10 @@ export async function Audit({
         <ul className="records">
           {data.items.map((e) => (
             <li key={e.id}>
-              <strong>{e.action}</strong> · {new Date(e.created_at).toISOString()}
+              <strong>{formatAuditAction(e.action)}</strong> · {formatDhakaTime(e.created_at)}
               <p>{e.reason}</p>
               <div className="meta">
-                Staff {e.actor_id}
+                Action {e.action} · Staff {e.actor_id}
                 {e.subject_id && ' · Record ' + e.subject_id}
               </div>
             </li>

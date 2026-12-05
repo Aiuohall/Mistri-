@@ -32,7 +32,36 @@ export type Job = {
   longitude: number;
   vehicle: Vehicle;
   mechanic: { displayName: string } | null;
+  acceptedAt?: string | null;
+  completedAt?: string | null;
+  paidAt?: string | null;
+  cancelledAt?: string | null;
+  createdAt?: string;
 };
+
+const historyStatuses: ReadonlyArray<RequestStatus> = ['completed', 'paid', 'cancelled'];
+
+export function isHistoryJob(job: Job): boolean {
+  return historyStatuses.includes(job.status);
+}
+
+export function formatJobTimestamp(job: Job): string | null {
+  const raw = job.paidAt ?? job.completedAt ?? job.cancelledAt ?? job.acceptedAt ?? job.createdAt;
+  if (!raw) return null;
+  const date = new Date(raw);
+  if (Number.isNaN(date.getTime())) return null;
+  try {
+    return new Intl.DateTimeFormat('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(date);
+  } catch {
+    return date.toISOString();
+  }
+}
 
 export type AvailableJob = {
   id: string;
@@ -124,6 +153,8 @@ export function isVehicle(value: unknown): value is Vehicle {
 export function isJob(value: unknown): value is Job {
   if (!value || typeof value !== 'object') return false;
   const j = value as Job;
+  const optionalIso = (field: unknown) =>
+    field === undefined || field === null || typeof field === 'string';
   return (
     typeof j.id === 'string' &&
     statuses.includes(j.status) &&
@@ -132,6 +163,11 @@ export function isJob(value: unknown): value is Job {
     typeof j.description === 'string' &&
     typeof j.serviceType === 'string' &&
     isValidCoordinate(j.latitude, j.longitude) &&
+    optionalIso(j.acceptedAt) &&
+    optionalIso(j.completedAt) &&
+    optionalIso(j.paidAt) &&
+    optionalIso(j.cancelledAt) &&
+    optionalIso(j.createdAt) &&
     (j.mechanic === null ||
       (typeof j.mechanic === 'object' && typeof j.mechanic?.displayName === 'string'))
   );

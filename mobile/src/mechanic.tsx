@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { Text, View } from 'react-native';
-import { ApiError, isAvailableJob, isJob, isMechanicProfile, readList } from './api';
+import {
+  ApiError,
+  formatJobTimestamp,
+  isAvailableJob,
+  isHistoryJob,
+  isJob,
+  isMechanicProfile,
+  readList,
+} from './api';
 import type {
   AvailableJob,
   Job,
@@ -51,7 +59,9 @@ export function Mechanic({
   walletSandbox?: boolean;
 }) {
   const c = useCopy();
-  const [tab, setTab] = useState<'available' | 'assigned' | 'profile' | 'wallet'>('available');
+  const [tab, setTab] = useState<'available' | 'assigned' | 'history' | 'profile' | 'wallet'>(
+    'available',
+  );
   const [profile, setProfile] = useState<MechanicProfile | null>(null);
   const [availableJobs, setAvailableJobs] = useState<AvailableJob[]>([]);
   const [assignedJobs, setAssignedJobs] = useState<Job[]>([]);
@@ -179,6 +189,7 @@ export function Mechanic({
     <>
       <Button title={c('mechanic.available_jobs')} onPress={() => setTab('available')} />
       <Button title={c('mechanic.assigned_jobs')} onPress={() => setTab('assigned')} />
+      <Button title={c('history.tab')} onPress={() => setTab('history')} />
       <Button title={c('mechanic.profile_and_status')} onPress={() => setTab('profile')} />
       {walletSandbox && <Button title={c('settlement.wallet')} onPress={() => setTab('wallet')} />}
       {walletSandbox && tab === 'wallet' && <Wallet api={api} />}
@@ -394,69 +405,92 @@ export function Mechanic({
         </>
       )}
 
-      {tab === 'assigned' && (
+      {(tab === 'assigned' || tab === 'history') && (
         <>
-          <Heading>{c('mechanic.assigned_jobs')}</Heading>
-          {!loading && !error && !assignedJobs.length && (
-            <Text>{c('mechanic.no_assigned_jobs')}</Text>
-          )}
-          {assignedJobs.map((j) => {
-            const nextAction = NEXT_ACTION_BY_STATUS[j.status];
+          <Heading>{c(tab === 'history' ? 'history.heading' : 'mechanic.assigned_jobs')}</Heading>
+          {(() => {
+            const visibleJobs =
+              tab === 'history' ? assignedJobs.filter(isHistoryJob) : assignedJobs;
             return (
-              <View key={j.id} style={styles.card}>
-                <Text>
-                  {j.vehicle.label} · {j.serviceType}
-                </Text>
-                <Text>{c(`status.${j.status}`)}</Text>
-                <Button
-                  title={c('mechanic.view_details')}
-                  onPress={() => setDetail(detail === j.id ? null : j.id)}
-                />
-                {detail === j.id && (
-                  <>
-                    <Text>{j.description}</Text>
-                    <Text>
-                      {j.latitude.toFixed(5)}, {j.longitude.toFixed(5)}
-                    </Text>
-                    {j.vehicle.registrationNumber && <Text>{j.vehicle.registrationNumber}</Text>}
-                    <JobConversation key={j.id} job={j} api={api} userId={userId} />
-                    {j.priced && (
-                      <JobPricing
-                        job={j}
-                        api={api}
-                        role="mechanic"
-                        onStart={
-                          nextAction === 'start_service' && !busy
-                            ? () => setConfirm({ id: j.id, action: 'start_service' })
-                            : undefined
-                        }
-                      />
-                    )}
-                    <MapProvider
-                      center={{ latitude: j.latitude, longitude: j.longitude }}
-                      pins={[
-                        {
-                          id: j.id,
-                          coordinate: { latitude: j.latitude, longitude: j.longitude },
-                          title: c('mechanic.pickup_pin_title'),
-                          description: j.vehicle.label,
-                        },
-                      ]}
-                      title={c('mechanic.pickup_map_title')}
-                      attribution={c('mechanic.pickup_map_attribution')}
-                    />
-                    {nextAction && !(j.priced && nextAction === 'start_service') && (
-                      <Button
-                        disabled={busy}
-                        title={c(`mechanic.action_${nextAction}`)}
-                        onPress={() => setConfirm({ id: j.id, action: nextAction })}
-                      />
-                    )}
-                  </>
+              <>
+                {tab === 'history' && !loading && !error && visibleJobs.length > 0 && (
+                  <Text>
+                    {c('history.summary_prefix')} {visibleJobs.length}
+                  </Text>
                 )}
-              </View>
+                {!loading && !error && !visibleJobs.length && (
+                  <Text>
+                    {c(tab === 'history' ? 'history.empty' : 'mechanic.no_assigned_jobs')}
+                  </Text>
+                )}
+                {visibleJobs.map((j) => {
+                  const nextAction = NEXT_ACTION_BY_STATUS[j.status];
+                  const timestamp = formatJobTimestamp(j);
+                  return (
+                    <View key={j.id} style={styles.card}>
+                      <Text>
+                        {j.vehicle.label} · {j.serviceType}
+                      </Text>
+                      <Text>{c(`status.${j.status}`)}</Text>
+                      {timestamp && (
+                        <Text>
+                          {c('history.date_label')}: {timestamp}
+                        </Text>
+                      )}
+                      <Button
+                        title={c('mechanic.view_details')}
+                        onPress={() => setDetail(detail === j.id ? null : j.id)}
+                      />
+                      {detail === j.id && (
+                        <>
+                          <Text>{j.description}</Text>
+                          <Text>
+                            {j.latitude.toFixed(5)}, {j.longitude.toFixed(5)}
+                          </Text>
+                          {j.vehicle.registrationNumber && (
+                            <Text>{j.vehicle.registrationNumber}</Text>
+                          )}
+                          <JobConversation key={j.id} job={j} api={api} userId={userId} />
+                          {j.priced && (
+                            <JobPricing
+                              job={j}
+                              api={api}
+                              role="mechanic"
+                              onStart={
+                                nextAction === 'start_service' && !busy
+                                  ? () => setConfirm({ id: j.id, action: 'start_service' })
+                                  : undefined
+                              }
+                            />
+                          )}
+                          <MapProvider
+                            center={{ latitude: j.latitude, longitude: j.longitude }}
+                            pins={[
+                              {
+                                id: j.id,
+                                coordinate: { latitude: j.latitude, longitude: j.longitude },
+                                title: c('mechanic.pickup_pin_title'),
+                                description: j.vehicle.label,
+                              },
+                            ]}
+                            title={c('mechanic.pickup_map_title')}
+                            attribution={c('mechanic.pickup_map_attribution')}
+                          />
+                          {nextAction && !(j.priced && nextAction === 'start_service') && (
+                            <Button
+                              disabled={busy}
+                              title={c(`mechanic.action_${nextAction}`)}
+                              onPress={() => setConfirm({ id: j.id, action: nextAction })}
+                            />
+                          )}
+                        </>
+                      )}
+                    </View>
+                  );
+                })}
+              </>
             );
-          })}
+          })()}
           {confirm && (
             <View style={styles.card}>
               <Text>{c('mechanic.confirm_action')}</Text>

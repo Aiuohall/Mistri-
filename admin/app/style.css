@@ -185,6 +185,30 @@ h1 {
   border-left: 3px solid #47795d;
   background: #e8eee6;
 }
+.alert-banner {
+  margin-top: 1rem;
+  padding: 0.85rem 1rem;
+  border-left: 4px solid #bf6e0a;
+  background: #fdf3e3;
+  color: #3d2808;
+}
+.alert-banner a {
+  color: #8c4a00;
+  font-weight: 600;
+}
+.button-link {
+  display: inline-block;
+  padding: 0.45rem 0.85rem;
+  border-radius: 0.3rem;
+  background: #205e48;
+  color: white;
+  font-weight: 600;
+  text-decoration: none;
+}
+.button-link:hover {
+  background: #174633;
+  text-decoration: none;
+}
 .review,
 .signin form {
   display: grid;

@@ -293,3 +293,50 @@ it('discovers nearby online mechanics with map view and privacy-safe distance in
     '/mechanics/nearby?latitude=23.7525&longitude=90.3742&radiusMeters=5000',
   );
 });
+
+it('shows past completed/paid work engagements in Job history without active jobs', async () => {
+  const api = jest.fn(async (path: string) => {
+    if (path === '/vehicles') return [vehicle];
+    if (path === '/service-requests/mine') {
+      return [
+        {
+          id: 'req-open',
+          status: 'open',
+          vehicle,
+          serviceType: 'battery',
+          description: 'Active battery request',
+          latitude: 23.75,
+          longitude: 90.37,
+          mechanic: null,
+          createdAt: '2026-12-05T10:00:00.000Z',
+        },
+        {
+          id: 'req-paid',
+          status: 'paid',
+          vehicle,
+          serviceType: 'flat_tire',
+          description: 'Finished tire repair',
+          latitude: 23.75,
+          longitude: 90.37,
+          mechanic: { displayName: 'Dhaka Test Garage' },
+          paidAt: '2026-12-05T14:20:00.000Z',
+        },
+      ];
+    }
+    return [];
+  });
+
+  const ui = await render(
+    <AppLocaleProvider initialLanguage="en">
+      <Customer api={api} expired={jest.fn()} />
+    </AppLocaleProvider>,
+  );
+  await waitFor(() => expect(ui.getByText('open')).toBeOnTheScreen());
+  await fireEvent.press(ui.getByRole('button', { name: 'Job history' }));
+
+  await waitFor(() => expect(ui.getByText('Work history')).toBeOnTheScreen());
+  expect(ui.getByText('Past engagements: 1')).toBeOnTheScreen();
+  expect(ui.getByText('Mechanic: Dhaka Test Garage')).toBeOnTheScreen();
+  expect(ui.getByText('paid')).toBeOnTheScreen();
+  expect(ui.queryByText('open')).toBeNull();
+});

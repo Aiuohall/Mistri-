@@ -108,23 +108,50 @@ export class EngagementService {
   }
 
   async review(user: string, job: string, dto: ReviewDto) {
-    const result = await this.db.query<Array<{ rating: number }>>(
-      `
-      INSERT INTO job_reviews(request_id, mechanic_id, rating, comment)
-      SELECT id, mechanic_id, $3, $4 FROM service_requests
-      WHERE id = $1 AND customer_id = $2 AND mechanic_id IS NOT NULL
-        AND status IN ('completed', 'paid')
-      ON CONFLICT (request_id) DO NOTHING RETURNING rating
-    `,
-      [job, user, dto.rating, dto.comment ?? ''],
-    );
-    if (result[0]) return result[0];
-    const [request] = await this.db.query<Array<{ status: string }>>(
-      'SELECT status FROM service_requests WHERE id = $1 AND customer_id = $2',
-      [job, user],
-    );
-    if (!request) throw new NotFoundException('Service request not found.');
-    throw new ConflictException('This request is not eligible for a new review.');
+    return this.db.transaction(async (tx) => {
+      const result = await tx.query<Array<{ rating: number }>>(
+        `
+        INSERT INTO job_reviews(request_id, mechanic_id, rating, comment)
+        SELECT id, mechanic_id, $3, $4 FROM service_requests
+        WHERE id = $1 AND customer_id = $2 AND mechanic_id IS NOT NULL
+          AND status IN ('completed', 'paid')
+        ON CONFLICT (request_id) DO NOTHING RETURNING rating
+      `,
+        [job, user, dto.rating, dto.comment ?? ''],
+      );
+      if (result[0]) {
+        const rating = result[0].rating;
+        if (rating <= 3) {
+          await tx.query(
+            `
+            INSERT INTO operations_cases(request_id, kind, reason, status)
+            VALUES ($1, 'review', $2, 'open')
+            ON CONFLICT DO NOTHING
+          `,
+            [job, `Low rating alert (${rating}/5) — check for bad service or dispute`],
+          );
+          return { rating, triage: 'flagged' as const };
+        }
+        await tx.query(
+          `
+          INSERT INTO operations_cases(request_id, kind, reason, status)
+          SELECT $1, 'review', $2, 'dismissed'
+          WHERE NOT EXISTS (
+            SELECT 1 FROM operations_cases
+            WHERE request_id = $1 AND kind = 'review' AND status = 'open'
+          )
+        `,
+          [job, `Auto-cleared (${rating}/5 rating)`],
+        );
+        return { rating, triage: 'auto_cleared' as const };
+      }
+      const [request] = await tx.query<Array<{ status: string }>>(
+        'SELECT status FROM service_requests WHERE id = $1 AND customer_id = $2',
+        [job, user],
+      );
+      if (!request) throw new NotFoundException('Service request not found.');
+      throw new ConflictException('This request is not eligible for a new review.');
+    });
   }
 
   async report(user: string, job: string, message: string) {

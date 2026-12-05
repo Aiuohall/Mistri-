@@ -224,3 +224,33 @@ it('reveals private pickup details on assigned jobs and confirms lifecycle trans
     action: 'start_travel',
   });
 });
+
+it('shows past completed and paid jobs in mechanic Job history', async () => {
+  const api = jest.fn(async (path: string) => {
+    if (path === '/mechanics/me') return { ...profile, isOnline: true };
+    if (path === '/service-requests/available') return [];
+    if (path === '/service-requests/assigned/me') {
+      return [
+        assignedJob,
+        {
+          ...assignedJob,
+          id: 'req-paid-1',
+          status: 'paid' as const,
+          serviceType: 'brake_check',
+          paidAt: '2026-12-05T14:25:00.000Z',
+        },
+      ];
+    }
+    throw new Error(`Unexpected ${path}`);
+  });
+
+  const ui = await renderMechanic(api);
+  await waitFor(() => expect(ui.getByText('No open jobs available right now.')).toBeOnTheScreen());
+  await fireEvent.press(ui.getByRole('button', { name: 'Job history' }));
+
+  await waitFor(() => expect(ui.getByText('Work history')).toBeOnTheScreen());
+  expect(ui.getByText('Past engagements: 1')).toBeOnTheScreen();
+  expect(ui.getByText('Family car · brake_check')).toBeOnTheScreen();
+  expect(ui.getByText('paid')).toBeOnTheScreen();
+  expect(ui.queryByText('assigned')).toBeNull();
+});
