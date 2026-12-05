@@ -5,6 +5,7 @@ const cookieName = 'mistri_staff';
 export const apiUrl = process.env.MISTRI_API_URL || 'http://127.0.0.1:3000';
 export const authUrl = process.env.SUPABASE_URL;
 export const publishableKey = process.env.SUPABASE_PUBLISHABLE_KEY;
+export const adminUrl = process.env.MISTRI_ADMIN_URL;
 
 export async function sessionToken() {
   return (await cookies()).get(cookieName)?.value;

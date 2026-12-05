@@ -1,0 +1,41 @@
+name: Health and Supabase Keep-Alive
+
+on:
+  schedule:
+    # Runs every 6 hours to keep Supabase Free active and check staging liveness + DB readiness.
+    # For a live pilot on Render Free, use an always-on instance or a dedicated 10-minute external monitor.
+    - cron: '0 */6 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keep-alive
+  cancel-in-progress: true
+
+jobs:
+  probe:
+    name: Probe staging health and DB readiness
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: ${{ vars.MISTRI_KEEP_ALIVE_ENABLED != 'false' }}
+
+    steps:
+      - name: Check API liveness and PostgreSQL/PostGIS readiness
+        env:
+          API_BASE_URL: ${{ vars.MISTRI_API_URL || 'https://mistri-api-staging.onrender.com' }}
+        run: |
+          BASE="${API_BASE_URL%/}"
+          echo "Probing ${BASE}/health ..."
+          HEALTH=$(curl --fail --silent --show-error --max-time 90 "${BASE}/health")
+          echo "Liveness OK: ${HEALTH}"
+          echo "Probing ${BASE}/health/ready ..."
+          READY=$(curl --fail --silent --show-error --max-time 30 "${BASE}/health/ready")
+          echo "Readiness OK: ${READY}"
+          {
+            echo "### Staging health probe"
+            echo "- API base: \`${BASE}\`"
+            echo "- \`/health\`: OK"
+            echo "- \`/health/ready\`: OK"
+          } >> "$GITHUB_STEP_SUMMARY"

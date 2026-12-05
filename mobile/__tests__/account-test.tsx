@@ -1,4 +1,4 @@
-import { act, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { Session } from '@supabase/supabase-js';
 import { Text } from 'react-native';
 import { Account } from '../src/account';
@@ -13,6 +13,7 @@ jest.mock('../src/auth', () => ({
     auth: {
       getSession: jest.fn(),
       onAuthStateChange: jest.fn(),
+      resetPasswordForEmail: jest.fn(),
       signOut: jest.fn(),
       startAutoRefresh: jest.fn(),
       stopAutoRefresh: jest.fn(),
@@ -37,6 +38,11 @@ beforeEach(() => {
   fetchMock.mockReset();
   jest.mocked(client.getSession).mockResolvedValue({ data: { session }, error: null });
   jest.mocked(client.signOut).mockResolvedValue({ error: null });
+  jest
+    .mocked(client.resetPasswordForEmail)
+    .mockResolvedValue({ data: {}, error: null } as Awaited<
+      ReturnType<typeof client.resetPasswordForEmail>
+    >);
   jest.mocked(client.onAuthStateChange).mockImplementation((callback) => {
     sessionChanged = callback;
     return { data: { subscription: { id: 'test', callback, unsubscribe: jest.fn() } } };
@@ -103,4 +109,23 @@ it('does not reuse a customer role when the authenticated user changes to a mech
   const calls = fetchMock.mock.calls.length;
   await expect(previousApi('/vehicles')).rejects.toMatchObject({ status: 401 });
   expect(fetchMock).toHaveBeenCalledTimes(calls);
+});
+
+it('sends a password reset email from the sign-in screen', async () => {
+  jest.mocked(client.getSession).mockResolvedValue({ data: { session: null }, error: null });
+  const ui = await account();
+  await waitFor(() =>
+    expect(ui.getByRole('button', { name: 'Forgot password?' })).toBeOnTheScreen(),
+  );
+  expect(ui.getByRole('button', { name: 'Forgot password?' })).toBeDisabled();
+
+  await fireEvent.changeText(ui.getByLabelText('Email'), 'driver@example.com');
+  await fireEvent.press(ui.getByRole('button', { name: 'Forgot password?' }));
+
+  await waitFor(() =>
+    expect(
+      ui.getByText('If an account exists for that email, a password reset link has been sent.'),
+    ).toBeOnTheScreen(),
+  );
+  expect(client.resetPasswordForEmail).toHaveBeenCalledWith('driver@example.com');
 });

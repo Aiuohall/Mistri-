@@ -21,4 +21,8 @@ Each permission also grants access to its audit history. Staff can download the 
 
 Run `npm run build --workspace=admin` for the production build and type check. Set `MISTRI_PHASE9_TEST_DATABASE_URL` to a dedicated PostGIS database on `127.0.0.1` named `mistri_phase9_test_*`. Then run `npm run test --workspace=backend -- operations.integration`. This suite runs migrations and retains synthetic audit records.
 
-For a staging walkthrough, use separate verification, support and finance accounts. Check their visible queues, make a decision with each account, compare a downloaded audit page with the screen and verify sign-out. Verify the identity provider's staff recovery procedure before issuing pilot access.
+For a staging walkthrough, use separate verification, support and finance accounts. Check their visible queues, make a decision with each account, download the audit page as PDF (or JSON) and compare it with the screen, and verify sign-out.
+
+## Staff password recovery
+
+Add `https://<your-admin-domain>/reset-password` to **Supabase → Authentication → URL Configuration → Redirect URLs** (set `MISTRI_ADMIN_URL` if using a custom domain outside `*.vercel.app`). Staff can then use **`Forgot password?`** on the sign-in screen to receive a recovery email and set a new password on `/reset-password`. See [docs/PILOT_RUNBOOK.md](../docs/PILOT_RUNBOOK.md) for emergency permission revocation and SMTP limits.

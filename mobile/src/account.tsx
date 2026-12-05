@@ -32,6 +32,7 @@ export function Account() {
   const [error, setError] = useState(false);
   const [authIssue, setAuthIssue] = useState<TranslationKey | null>(null);
   const [sent, setSent] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
   const [retry, setRetry] = useState(0);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushError, setPushError] = useState(false);
@@ -177,6 +178,7 @@ export function Account() {
     setError(false);
     setAuthIssue(null);
     setSent(false);
+    setResetSent(false);
     try {
       const result = register
         ? await auth.auth.signUp({ email: email.trim(), password })
@@ -201,6 +203,33 @@ export function Account() {
       } else {
         setAuthIssue('account.auth_unknown_error');
       }
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function resetPassword() {
+    const trimmed = email.trim();
+    if (!auth || busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return;
+    setBusy(true);
+    setError(false);
+    setAuthIssue(null);
+    setSent(false);
+    setResetSent(false);
+    try {
+      const result = await auth.auth.resetPasswordForEmail(trimmed);
+      if (result.error) {
+        const detail = result.error as { name?: string; message?: string };
+        if (
+          detail.name === 'AuthRetryableFetchError' ||
+          /fetch|network|timeout/i.test(detail.message ?? '')
+        ) {
+          setAuthIssue('account.auth_connection_error');
+          return;
+        }
+      }
+      setResetSent(true);
+    } catch {
+      setAuthIssue('account.auth_connection_error');
     } finally {
       setBusy(false);
     }
@@ -233,6 +262,7 @@ export function Account() {
           </Notice>
         )}
         {sent && <Text>{c('account.check_your_email_to_confirm_your_account')}</Text>}
+        {resetSent && <Text>{c('account.reset_email_sent')}</Text>}
         <Button
           title={c('account.sign_in')}
           disabled={busy || !email.trim() || !password}
@@ -242,6 +272,11 @@ export function Account() {
           title={c('account.create_account')}
           disabled={busy || !email.trim() || password.length < 8}
           onPress={() => void signIn(true)}
+        />
+        <Button
+          title={c('account.forgot_password')}
+          disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}
+          onPress={() => void resetPassword()}
         />
       </>
     );
