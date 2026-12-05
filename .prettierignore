@@ -1,1 +1,3 @@
 mobile/expo-env.d.ts
+admin/.next/
+admin/next-env.d.ts

@@ -91,6 +91,8 @@ export const english = {
   'mechanic.status_online': 'Status: Online',
   'mechanic.status_offline': 'Status: Offline',
   'mechanic.go_online': 'Go online',
+  'mechanic.verification_pending': 'Your profile is awaiting staff verification.',
+  'mechanic.verification_blocked': 'Contact support about your profile before taking new jobs.',
   'mechanic.go_offline': 'Go offline',
   'mechanic.update_location_now': 'Update location now',
   'mechanic.start_background_tracking': 'Enable background location',
@@ -275,6 +277,9 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'mechanic.status_online': 'অবস্থা: অনলাইন',
   'mechanic.status_offline': 'অবস্থা: অফলাইন',
   'mechanic.go_online': 'অনলাইন হোন',
+  'mechanic.verification_pending': 'আপনার প্রোফাইল যাচাইয়ের অপেক্ষায় আছে।',
+  'mechanic.verification_blocked':
+    'নতুন কাজ নেওয়ার আগে আপনার প্রোফাইল সম্পর্কে সহায়তা দলের সঙ্গে যোগাযোগ করুন।',
   'mechanic.go_offline': 'অফলাইন হোন',
   'mechanic.update_location_now': 'এখনই অবস্থান আপডেট করুন',
   'mechanic.start_background_tracking': 'ব্যাকগ্রাউন্ড অবস্থান চালু করুন',

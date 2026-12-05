@@ -2,6 +2,9 @@ node_modules/
 dist/
 coverage/
 .expo/
+.next/
+admin/next-env.d.ts
+admin/tsconfig.tsbuildinfo
 .env
 .env.*
 !.env.example

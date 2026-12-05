@@ -45,6 +45,7 @@ const connection = process.env.MISTRI_PHASE8_TEST_DATABASE_URL;
       admin,
       customer,
     ]);
+    await db.query("UPDATE users SET staff_scopes=ARRAY['finance'] WHERE id=$1", [admin]);
     const [vehicle] = await db.query(
       "INSERT INTO vehicles(customer_id,label,vehicle_type) VALUES($1,'Test','car') RETURNING id",
       [customer],
@@ -55,7 +56,7 @@ const connection = process.env.MISTRI_PHASE8_TEST_DATABASE_URL;
     mechanic = randomUUID();
     await db.query("INSERT INTO users(id,role) VALUES($1,'mechanic')", [mechanic]);
     await db.query(
-      "INSERT INTO mechanics(user_id,display_name,is_online) VALUES($1,'Test mechanic',true)",
+      "INSERT INTO mechanics(user_id,display_name,is_online,verification) VALUES($1,'Test mechanic',true,'verified')",
       [mechanic],
     );
   });
@@ -108,7 +109,7 @@ const connection = process.env.MISTRI_PHASE8_TEST_DATABASE_URL;
       });
     }
     expect(await settlement.wallet(mechanic)).toMatchObject({ balance: '500' });
-    expect(await settlement.reconcile()).toEqual([]);
+    expect(await settlement.reconcile(admin)).toEqual([]);
   });
 
   it('verifies deposits once, rejects conflicting references, and checks current staff role', async () => {
@@ -182,7 +183,7 @@ const connection = process.env.MISTRI_PHASE8_TEST_DATABASE_URL;
     const reverse = () => settlement.correctJob(admin, id, 'refund', 'Resolved dispute');
     await Promise.all([reverse(), reverse()]);
     expect(await settlement.wallet(mechanic)).toMatchObject({ balance: '100', reserved: '0' });
-    expect(await settlement.reconcile()).toEqual([]);
+    expect(await settlement.reconcile(admin)).toEqual([]);
   });
   it('serializes competing reservations and releases an abandoned job without charging', async () => {
     const ids = await Promise.all([arrivedJob(), arrivedJob()]);
@@ -197,7 +198,7 @@ const connection = process.env.MISTRI_PHASE8_TEST_DATABASE_URL;
     await settlement.correctJob(admin, active.id, 'release', 'Abandoned test job');
     expect(await settlement.wallet(mechanic)).toMatchObject({ balance: '100', reserved: '0' });
     await start(ids.find((j) => j.id !== active.id)!.id);
-    expect(await settlement.reconcile()).toEqual([]);
+    expect(await settlement.reconcile(admin)).toEqual([]);
   });
   it('lets legacy jobs complete after pricing is enabled', async () => {
     process.env.MISTRI_WALLET_SANDBOX = 'false';

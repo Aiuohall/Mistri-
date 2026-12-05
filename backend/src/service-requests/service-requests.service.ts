@@ -218,6 +218,7 @@ export class ServiceRequestsService {
         WHERE "id" = $2
           AND "status" = 'open'
           AND "mechanic_id" IS NULL
+          AND EXISTS (SELECT 1 FROM mechanics WHERE user_id=$1 AND is_online FOR SHARE)
         RETURNING "id") SELECT id FROM changed
       `,
       [mechanicId, requestId],

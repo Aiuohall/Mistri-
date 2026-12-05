@@ -1,0 +1,190 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import type { DataSource, EntityManager } from 'typeorm';
+import { checkStaff, type StaffScope } from './staff-access';
+
+export const mechanicStates = ['legacy', 'pending', 'verified', 'rejected', 'suspended'];
+export const caseStates = ['open', 'resolved', 'dismissed', 'hidden'];
+export const commands = [
+  'verify',
+  'reject',
+  'suspend',
+  'open-dispute',
+  'report-review',
+  'resolve',
+  'dismiss',
+  'hide',
+] as const;
+type Command = (typeof commands)[number];
+export interface Decision {
+  action: Command;
+  commandId: string;
+  version: number;
+  reason: string;
+}
+
+export function page<T extends { id: string }>(rows: T[]) {
+  const items = rows.slice(0, 25);
+  return { items, next: rows.length > 25 ? items[24]!.id : null };
+}
+
+@Injectable()
+export class OperationsService {
+  constructor(@InjectDataSource() private readonly db: DataSource) {}
+
+  async queue(
+    actor: string,
+    queue: 'mechanics' | 'disputes' | 'reports',
+    status: string,
+    after?: string,
+  ) {
+    const mechanics = queue === 'mechanics';
+    if (!(mechanics ? mechanicStates : caseStates).includes(status))
+      throw new BadRequestException('Unknown status.');
+    return this.db.transaction(async (tx) => {
+      await checkStaff(tx, actor, mechanics ? 'verification' : 'support', queue);
+      if (mechanics)
+        return page(
+          await tx.query<{ id: string }[]>(
+            `SELECT user_id AS id,display_name AS title,verification AS status,verification_version AS version,
+          array_to_string(service_types,', ') AS detail,
+          (SELECT reason FROM operations_audit WHERE subject_id=user_id AND scope='verification' ORDER BY id DESC LIMIT 1) AS last_reason FROM mechanics
+          WHERE verification=$1 AND ($2::uuid IS NULL OR user_id>$2) ORDER BY user_id LIMIT 26`,
+            [status, after ?? null],
+          ),
+        );
+      return page(
+        await tx.query<{ id: string }[]>(
+          `SELECT c.id,c.request_id,c.status,c.reason AS title,0 AS version,
+          CASE WHEN c.kind='review' THEN concat(r.rating,'/5 · ',r.comment) END AS detail,
+          (SELECT reason FROM operations_audit WHERE subject_id=c.id AND scope='support' ORDER BY id DESC LIMIT 1) AS last_reason
+          FROM operations_cases c LEFT JOIN job_reviews r ON c.kind='review' AND r.request_id=c.request_id
+          WHERE c.kind=$1 AND c.status=$2 AND ($3::uuid IS NULL OR c.id>$3) ORDER BY c.id LIMIT 26`,
+          [queue === 'disputes' ? 'dispute' : 'review', status, after ?? null],
+        ),
+      );
+    });
+  }
+
+  audit(actor: string, scope: StaffScope, before?: string, ids?: string[]) {
+    return this.db.transaction(async (tx) => {
+      await checkStaff(tx, actor, scope, 'audit');
+      return page(
+        await tx.query<{ id: string }[]>(
+          `SELECT id::text AS id,scope,actor_id,subject_id,action,reason,created_at FROM operations_audit a
+         WHERE scope=$1 AND ($2::bigint IS NULL OR a.id<$2)
+           AND ($3::bigint[] IS NULL OR a.id=ANY($3)) ORDER BY a.id DESC LIMIT 26`,
+          [scope, before ?? null, ids ?? null],
+        ),
+      );
+    });
+  }
+
+  async decide(actor: string, id: string, dto: Decision) {
+    const verification = ['verify', 'reject', 'suspend'].includes(dto.action);
+    const scope = verification ? 'verification' : 'support';
+    const reason = dto.reason.trim();
+    return this.db.transaction(async (tx) => {
+      await checkStaff(tx, actor, scope);
+      await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [dto.commandId]);
+      const [prior] = await tx.query<
+        {
+          actor_id: string;
+          subject_id: string;
+          action: string;
+          reason: string;
+          expected_version: number;
+        }[]
+      >(
+        'SELECT actor_id,subject_id,action,reason,expected_version FROM operations_audit WHERE command_id=$1',
+        [dto.commandId],
+      );
+      if (prior) {
+        if (
+          prior.actor_id !== actor ||
+          prior.subject_id !== id ||
+          prior.action !== dto.action ||
+          prior.reason !== reason ||
+          prior.expected_version !== dto.version
+        )
+          throw new ConflictException('Decision reference already used.');
+        return { action: dto.action };
+      }
+      if (verification) await this.verify(tx, id, dto);
+      else if (dto.action === 'open-dispute' || dto.action === 'report-review') {
+        const review = dto.action === 'report-review';
+        const [job] = await tx.query(
+          `SELECT id FROM service_requests WHERE id=$1
+          AND ($2=false OR EXISTS(SELECT 1 FROM job_reviews WHERE request_id=$1 AND published)) FOR SHARE`,
+          [id, review],
+        );
+        if (!job)
+          throw new NotFoundException(
+            review ? 'No published review for this request.' : 'Request not found.',
+          );
+        const inserted = await tx.query(
+          `INSERT INTO operations_cases(request_id,kind,reason) VALUES($1,$2,$3)
+          ON CONFLICT DO NOTHING RETURNING id`,
+          [id, review ? 'review' : 'dispute', reason],
+        );
+        if (!inserted.length) throw new ConflictException('There is already an open case.');
+      } else await this.resolve(tx, id, dto.action);
+      await tx.query(
+        `INSERT INTO operations_audit(scope,actor_id,subject_id,action,reason,command_id,expected_version)
+        VALUES($1,$2,$3,$4,$5,$6,$7)`,
+        [scope, actor, id, dto.action, reason, dto.commandId, dto.version],
+      );
+      return { action: dto.action };
+    });
+  }
+
+  private async verify(tx: EntityManager, id: string, dto: Decision) {
+    const [profile] = await tx.query<{ verification: string; verification_version: number }[]>(
+      'SELECT verification,verification_version FROM mechanics WHERE user_id=$1 FOR UPDATE',
+      [id],
+    );
+    if (!profile) throw new NotFoundException('Mechanic not found.');
+    const target =
+      dto.action === 'verify' ? 'verified' : dto.action === 'reject' ? 'rejected' : 'suspended';
+    const allowed =
+      target === 'rejected'
+        ? ['legacy', 'pending']
+        : target === 'suspended'
+          ? ['verified', 'legacy']
+          : ['pending', 'legacy', 'rejected', 'suspended'];
+    if (profile.verification_version !== dto.version || !allowed.includes(profile.verification))
+      throw new ConflictException('Refresh the mechanic queue.');
+    await tx.query(
+      `UPDATE mechanics SET verification=$2,verification_version=verification_version+1,
+       is_online= is_online AND $2='verified', current_location=CASE WHEN $2='verified' THEN current_location END,
+       location_updated_at=CASE WHEN $2='verified' THEN location_updated_at END,updated_at=now() WHERE user_id=$1`,
+      [id, target],
+    );
+  }
+
+  private async resolve(tx: EntityManager, id: string, action: Command) {
+    const [entry] = await tx.query<{ kind: string; status: string; request_id: string }[]>(
+      'SELECT kind,status,request_id FROM operations_cases WHERE id=$1 FOR UPDATE',
+      [id],
+    );
+    if (!entry) throw new NotFoundException('Case not found.');
+    if (
+      entry.status !== 'open' ||
+      (entry.kind === 'dispute' ? action !== 'resolve' : !['hide', 'dismiss'].includes(action))
+    )
+      throw new ConflictException('Refresh the case queue.');
+    if (action === 'hide')
+      await tx.query('UPDATE job_reviews SET published=false WHERE request_id=$1', [
+        entry.request_id,
+      ]);
+    await tx.query('UPDATE operations_cases SET status=$2 WHERE id=$1', [
+      id,
+      action === 'resolve' ? 'resolved' : action === 'hide' ? 'hidden' : 'dismissed',
+    ]);
+  }
+}

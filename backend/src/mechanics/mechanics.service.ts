@@ -1,4 +1,9 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 
@@ -57,7 +62,9 @@ export class MechanicsService {
           serviceTypes: dto.serviceTypes,
         });
 
-    return this.toProfileResponse(await this.mechanicsRepository.save(profile));
+    const saved = await this.mechanicsRepository.save(profile);
+    if (!existingProfile) saved.verification = 'pending';
+    return this.toProfileResponse(saved);
   }
 
   async getOwnProfile(userId: string): Promise<MechanicProfileResponse> {
@@ -69,6 +76,8 @@ export class MechanicsService {
     dto: UpdateMechanicAvailabilityDto,
   ): Promise<MechanicProfileResponse> {
     const profile = await this.getProfileOrThrow(userId);
+    if (dto.isOnline && !['legacy', 'verified'].includes(profile.verification ?? 'pending'))
+      throw new ForbiddenException('Staff verification is required before going online.');
     profile.isOnline = dto.isOnline;
 
     if (!dto.isOnline) {
@@ -86,6 +95,8 @@ export class MechanicsService {
   ): Promise<LocationUpdateResponse> {
     const profile = await this.getProfileOrThrow(userId);
     if (!profile.isOnline) {
+      if (profile.verification && !['verified', 'legacy'].includes(profile.verification))
+        throw new ForbiddenException('Staff verification is required before sharing a location.');
       throw new BadRequestException('Go online before sharing a location.');
     }
 
@@ -195,6 +206,7 @@ export class MechanicsService {
       bio: profile.bio,
       serviceTypes: profile.serviceTypes,
       isOnline: profile.isOnline,
+      verification: profile.verification,
       locationUpdatedAt: profile.locationUpdatedAt?.toISOString() ?? null,
     };
   }

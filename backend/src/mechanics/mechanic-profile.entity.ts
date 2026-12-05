@@ -6,6 +6,9 @@ export class MechanicProfile {
   @PrimaryColumn({ name: 'user_id', type: 'uuid' })
   userId!: string;
 
+  @Column({ type: 'text', insert: false, update: false })
+  verification?: string;
+
   @Column({ name: 'display_name', type: 'varchar', length: 100 })
   displayName!: string;
 
