@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import type { DataSource, EntityManager } from 'typeorm';
-import { checkStaff, type StaffScope } from './staff-access';
+import { checkStaff, staffScopes, type StaffScope } from './staff-access';
 
 export const mechanicStates = ['legacy', 'pending', 'verified', 'rejected', 'suspended'];
 export const caseStates = ['open', 'resolved', 'dismissed', 'hidden'];
@@ -36,6 +36,32 @@ export function page<T extends { id: string }>(rows: T[]) {
 @Injectable()
 export class OperationsService {
   constructor(@InjectDataSource() private readonly db: DataSource) {}
+
+  async alerts(actor: string) {
+    return this.db.transaction(async (tx) => {
+      const scopes = await staffScopes(tx, actor);
+      let openReviews = 0;
+      let openDisputes = 0;
+      let pendingMechanics = 0;
+      if (scopes.includes('support')) {
+        const [counts] = await tx.query<Array<{ open_reviews: number; open_disputes: number }>>(
+          `SELECT
+             count(*) FILTER (WHERE kind = 'review' AND status = 'open')::int AS open_reviews,
+             count(*) FILTER (WHERE kind = 'dispute' AND status = 'open')::int AS open_disputes
+           FROM operations_cases`,
+        );
+        openReviews = counts?.open_reviews ?? 0;
+        openDisputes = counts?.open_disputes ?? 0;
+      }
+      if (scopes.includes('verification')) {
+        const [counts] = await tx.query<Array<{ pending_mechanics: number }>>(
+          "SELECT count(*)::int AS pending_mechanics FROM mechanics WHERE verification = 'pending'",
+        );
+        pendingMechanics = counts?.pending_mechanics ?? 0;
+      }
+      return { openReviews, openDisputes, pendingMechanics };
+    });
+  }
 
   async queue(
     actor: string,

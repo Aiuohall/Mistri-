@@ -187,6 +187,12 @@ export const english = {
   'engagement.rating_count': 'reviews',
   'engagement.report': 'Report message',
   'engagement.reported': 'Message reported.',
+  'history.tab': 'Job history',
+  'history.heading': 'Work history',
+  'history.empty': 'No past work engagements yet.',
+  'history.summary_prefix': 'Past engagements:',
+  'history.mechanic_label': 'Mechanic',
+  'history.date_label': 'Date',
 } as const;
 export type TranslationKey = keyof typeof english;
 export const bangla: Partial<Record<TranslationKey, string>> = {
@@ -374,6 +380,12 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'engagement.rating_count': 'পর্যালোচনা',
   'engagement.report': 'বার্তার বিরুদ্ধে অভিযোগ করুন',
   'engagement.reported': 'বার্তার বিরুদ্ধে অভিযোগ জমা হয়েছে।',
+  'history.tab': 'কাজের ইতিহাস',
+  'history.heading': 'সম্পন্ন কাজের ইতিহাস',
+  'history.empty': 'এখনও কোনো সম্পন্ন কাজের ইতিহাস নেই।',
+  'history.summary_prefix': 'মোট সম্পন্ন কাজ:',
+  'history.mechanic_label': 'মিস্ত্রি',
+  'history.date_label': 'তারিখ',
 };
 export type AppLanguage = 'en' | 'bn';
 function nest(messages: Partial<Record<TranslationKey, string>>) {

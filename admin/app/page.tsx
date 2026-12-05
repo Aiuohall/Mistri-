@@ -34,6 +34,19 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
       ? notices[params.notice]
       : null;
   const scopes: string[] = access?.ok ? await access.json() : [];
+  const alertsResponse =
+    staff && token && (scopes.includes('support') || scopes.includes('verification'))
+      ? await apiRequest(token, '/operations/alerts').catch(() => null)
+      : null;
+  const alerts: { openReviews: number; openDisputes: number; pendingMechanics: number } =
+    alertsResponse?.ok
+      ? await alertsResponse.json()
+      : { openReviews: 0, openDisputes: 0, pendingMechanics: 0 };
+  const alertCounts: Partial<Record<QueueName, number>> = {
+    mechanics: alerts.pendingMechanics,
+    disputes: alerts.openDisputes,
+    reports: alerts.openReviews,
+  };
   const allowed = (Object.keys(queues) as QueueName[]).filter((key) =>
     scopes.includes(queues[key].scope),
   );
@@ -69,6 +82,35 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
               </p>
             ) : (
               <>
+                {(alerts.openReviews > 0 ||
+                  alerts.openDisputes > 0 ||
+                  alerts.pendingMechanics > 0) && (
+                  <div role="status" className="alert-banner">
+                    <strong>Operations alert:</strong>{' '}
+                    {alerts.openReviews > 0 && (
+                      <a href="/?view=reports&status=open">
+                        {alerts.openReviews} review alert
+                        {alerts.openReviews === 1 ? '' : 's'} to check
+                      </a>
+                    )}
+                    {alerts.openReviews > 0 && alerts.openDisputes > 0 && ' · '}
+                    {alerts.openDisputes > 0 && (
+                      <a href="/?view=disputes&status=open">
+                        {alerts.openDisputes} open dispute
+                        {alerts.openDisputes === 1 ? '' : 's'}
+                      </a>
+                    )}
+                    {(alerts.openReviews > 0 || alerts.openDisputes > 0) &&
+                      alerts.pendingMechanics > 0 &&
+                      ' · '}
+                    {alerts.pendingMechanics > 0 && (
+                      <a href="/?view=mechanics&status=pending">
+                        {alerts.pendingMechanics} pending mechanic
+                        {alerts.pendingMechanics === 1 ? '' : 's'}
+                      </a>
+                    )}
+                  </div>
+                )}
                 <nav aria-label="Operations queues" className="tabs">
                   {allowed.map((key) => (
                     <a
@@ -77,6 +119,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
                       href={'/?view=' + key}
                     >
                       {queues[key].title}
+                      {alertCounts[key] ? ` (${alertCounts[key]})` : ''}
                     </a>
                   ))}
                   <a aria-current={view === 'audit' ? 'page' : undefined} href="/?view=audit">

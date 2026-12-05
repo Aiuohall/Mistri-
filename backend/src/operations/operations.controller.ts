@@ -110,6 +110,12 @@ export class OperationsController {
     return staffScopes(this.db.manager, user.id);
   }
 
+  @Get('alerts')
+  @Header('Cache-Control', 'private, no-store')
+  alerts(@CurrentAuthUser() user: AuthenticatedIdentity) {
+    return this.operations.alerts(user.id);
+  }
+
   @Get('mechanics')
   mechanics(@CurrentAuthUser() user: AuthenticatedIdentity, @Query() q: StaffQueueQuery) {
     return this.operations.queue(user.id, 'mechanics', q.status ?? 'pending', q.after);

@@ -55,7 +55,11 @@ integration('Phase 7 with PostgreSQL/PostGIS', () => {
   afterAll(async () => {
     if (!db?.isInitialized) return;
     try {
-      await db.query('DELETE FROM service_requests WHERE id = $1', [job]);
+      await db.query(
+        'DELETE FROM operations_cases WHERE request_id IN (SELECT id FROM service_requests WHERE customer_id = $1)',
+        [customer],
+      );
+      await db.query('DELETE FROM service_requests WHERE customer_id = $1', [customer]);
       await db.query('DELETE FROM users WHERE id IN ($1,$2,$3)', [customer, mechanic, outsider]);
     } finally {
       await db.destroy();
@@ -127,9 +131,50 @@ integration('Phase 7 with PostgreSQL/PostGIS', () => {
       engagement.review(customer, job, { rating: 5 }),
     ]);
     expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      await db.query(
+        "SELECT kind, status, reason FROM operations_cases WHERE request_id = $1 AND kind = 'review'",
+        [job],
+      ),
+    ).toEqual([{ kind: 'review', status: 'dismissed', reason: 'Auto-cleared (5/5 rating)' }]);
     await expect(engagement.reviewSummary(mechanic)).resolves.toEqual({ average: 5, count: 1 });
     await db.query('UPDATE job_reviews SET published = false WHERE request_id = $1', [job]);
     await expect(engagement.reviewSummary(mechanic)).resolves.toEqual({ average: null, count: 0 });
+  });
+
+  it('automatically flags low-rating reviews (1-3 stars) for operations triage', async () => {
+    const lowRatedJob = randomUUID();
+    const [vehicle] = await db.query<Array<{ id: string }>>(
+      'SELECT id FROM vehicles WHERE customer_id = $1 LIMIT 1',
+      [customer],
+    );
+    await db.query(
+      `
+      INSERT INTO service_requests(
+        id, customer_id, vehicle_id, mechanic_id, service_type, description,
+        location, status, accepted_at, completed_at
+      ) VALUES (
+        $1, $2, $3, $4, 'battery', 'Battery dead',
+        ST_SetSRID(ST_MakePoint(90.37, 23.75), 4326)::geography, 'completed', now(), now()
+      )
+    `,
+      [lowRatedJob, customer, vehicle!.id, mechanic],
+    );
+    await expect(
+      engagement.review(customer, lowRatedJob, { rating: 2, comment: 'Arrived very late' }),
+    ).resolves.toEqual({ rating: 2, triage: 'flagged' });
+    expect(
+      await db.query(
+        "SELECT kind, status, reason FROM operations_cases WHERE request_id = $1 AND kind = 'review'",
+        [lowRatedJob],
+      ),
+    ).toEqual([
+      {
+        kind: 'review',
+        status: 'open',
+        reason: 'Low rating alert (2/5) — check for bad service or dispute',
+      },
+    ]);
   });
 
   it('queues a private invalidation and revokes tokens rejected by Expo receipts', async () => {
