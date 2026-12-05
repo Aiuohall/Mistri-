@@ -2,7 +2,7 @@
 
 ## Current phase
 
-**Phase 10 started on 2026-12-05. The first local database restore rehearsal passed.** Phase 9 staff-console checks passed locally. Staging staff sign-in and recovery, the signed-in native-device walkthrough and live-provider verification remain pending.
+**Phase 10 is in progress (started 2026-12-05). Local database restore passed and staging API (Render) + admin console (Vercel) are live on `c1cb89c`.** Authenticated staging staff walkthrough and recovery, the signed-in native-device walkthrough, staging backup restore/rollback, and live-provider verification remain pending.
 
 ### Completed
 
@@ -177,11 +177,13 @@
 - An HTTP smoke test of the built Next.js console used a synthetic staff session and loopback API fixture. It verified the sign-in screen, support-only navigation, JSON download contents and refusal of downloads after access was revoked.
 - The [staff console guide](../admin/README.md) covers local setup, permission assignment, database tests and the staging walkthrough.
 
-### Phase 10 recovery rehearsal
+### Phase 10 recovery rehearsal and staging deploy
 
 - Rehearsed against the Phase 9 application revision `de50104` in a disposable PostgreSQL 16/PostGIS 3.4 container. All four staff API integration tests passed and populated synthetic records.
 - Restored the archive into an empty database. All rows matched across eight checked tables, including eight migrations, one service request, one wallet entry and 15 staff audit entries. PostGIS responded after restore. The restore command took 3.36 seconds on this fixture.
-- The [Phase 10 guide](PHASE_10_SPEC.md) includes the repeatable drill and remaining staging and pilot checks.
+- Deployed staging API (`https://mistri-api-staging.onrender.com`) on Render Free from `main` (`c1cb89c`) against a dedicated Supabase staging project (PostGIS + `uuid-ossp` enabled, Data API disabled, IPv4 Session pooler). All eight migrations applied cleanly through `AddOperations1763670000000` and `GET /health` returned HTTP 200 (`status: ok`, `service: mistri-api`).
+- Connected the Vercel staging admin console (`admin/`) to staging Supabase Auth and the Render API and confirmed the **Staff sign-in** screen renders and validates credentials against Supabase Auth.
+- The [Phase 10 guide](PHASE_10_SPEC.md) includes the Render/Vercel setup, deployment record, repeatable restore drill and remaining staging and pilot checks.
 
 ## Next checkpoint
 
