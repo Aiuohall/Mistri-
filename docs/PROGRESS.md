@@ -2,7 +2,7 @@
 
 ## Current phase
 
-**Phase 9 staff-console checks passed locally on 2026-12-05.** Staging staff sign-in and recovery remain pending. Phase 8 pricing and wallet accounting passed local sandbox acceptance on 2026-12-01. Its signed-in native-device walkthrough and live-provider verification remain pending.
+**Phase 10 started on 2026-12-05. The first local database restore rehearsal passed.** Phase 9 staff-console checks passed locally. Staging staff sign-in and recovery, the signed-in native-device walkthrough and live-provider verification remain pending.
 
 ### Completed
 
@@ -177,9 +177,15 @@
 - An HTTP smoke test of the built Next.js console used a synthetic staff session and loopback API fixture. It verified the sign-in screen, support-only navigation, JSON download contents and refusal of downloads after access was revoked.
 - The [staff console guide](../admin/README.md) covers local setup, permission assignment, database tests and the staging walkthrough.
 
-## Next phase
+### Phase 10 recovery rehearsal
 
-Complete the Phase 9 walkthrough with staging staff accounts, including sign-in, sign-out and account recovery. Earlier live Supabase/API and physical-device checks still include push delivery and the two-account quote flow. Phase 10 covers staging, restore rehearsal and pilot readiness.
+- Rehearsed against the Phase 9 application revision `de50104` in a disposable PostgreSQL 16/PostGIS 3.4 container. All four staff API integration tests passed and populated synthetic records.
+- Restored the archive into an empty database. All rows matched across eight checked tables, including eight migrations, one service request, one wallet entry and 15 staff audit entries. PostGIS responded after restore. The restore command took 3.36 seconds on this fixture.
+- The [Phase 10 guide](PHASE_10_SPEC.md) includes the repeatable drill and remaining staging and pilot checks.
+
+## Next checkpoint
+
+Verify the staging environment and run the staff and two-device walkthroughs there. Rehearse recovery from a staging backup and API rollback before the pilot decision.
 
 ## Known issues
 
