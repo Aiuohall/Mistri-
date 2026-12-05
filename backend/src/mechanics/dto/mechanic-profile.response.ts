@@ -16,6 +16,9 @@ export class MechanicProfileResponse {
   @ApiProperty()
   isOnline!: boolean;
 
+  @ApiPropertyOptional()
+  verification?: string;
+
   @ApiPropertyOptional({ format: 'date-time', nullable: true })
   locationUpdatedAt!: string | null;
 }

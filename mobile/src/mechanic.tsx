@@ -237,9 +237,18 @@ export function Mechanic({
               <Text>
                 {profile.isOnline ? c('mechanic.status_online') : c('mechanic.status_offline')}
               </Text>
+              {profile.verification === 'pending' && (
+                <Text>{c('mechanic.verification_pending')}</Text>
+              )}
+              {['rejected', 'suspended'].includes(profile.verification ?? '') && (
+                <Text>{c('mechanic.verification_blocked')}</Text>
+              )}
               <Button
                 title={profile.isOnline ? c('mechanic.go_offline') : c('mechanic.go_online')}
-                disabled={busy}
+                disabled={
+                  busy ||
+                  (!!profile.verification && !['legacy', 'verified'].includes(profile.verification))
+                }
                 onPress={() =>
                   void run(async () => {
                     const nextOnline = !profile.isOnline;

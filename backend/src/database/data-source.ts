@@ -14,6 +14,7 @@ import { AddPaidServiceRequestStatus1763630000000 } from './migrations/176363000
 import { AddJobEngagement1763640000000 } from './migrations/1763640000000-add-job-engagement';
 import { AddSettlement1763650000000 } from './migrations/1763650000000-add-settlement';
 import { PreserveWalletTopups1763660000000 } from './migrations/1763660000000-preserve-wallet-topups';
+import { AddOperations1763670000000 } from './migrations/1763670000000-add-operations';
 
 loadEnvironment();
 
@@ -35,6 +36,7 @@ export const appDataSource = new DataSource({
     AddJobEngagement1763640000000,
     AddSettlement1763650000000,
     PreserveWalletTopups1763660000000,
+    AddOperations1763670000000,
   ],
   migrationsTableName: 'typeorm_migrations',
   synchronize: false,

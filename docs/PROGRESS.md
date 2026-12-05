@@ -2,8 +2,7 @@
 
 ## Current phase
 
-**Phase 8 pricing and wallet accounting passed local sandbox acceptance on 2026-12-01.**
-The signed-in native-device walkthrough and live-provider verification remain pending.
+**Phase 9 staff-console checks passed locally on 2026-12-05.** Staging staff sign-in and recovery remain pending. Phase 8 pricing and wallet accounting passed local sandbox acceptance on 2026-12-01. Its signed-in native-device walkthrough and live-provider verification remain pending.
 
 ### Completed
 
@@ -170,10 +169,17 @@ The signed-in native-device walkthrough and live-provider verification remain pe
 - The [Phase 8 acceptance notes](PHASE_8_SPEC.md) cover the bilingual device walkthrough,
   pilot commission and dispute decisions, and operator verification against a provider statement.
 
+### Phase 9 staff console
+
+- The Next.js console provides permission-specific queues for mechanic verification, service requests, disputes, reported reviews and manual wallet top-ups. NestJS checks current staff permissions when serving a queue, recording a decision or exporting audit records.
+- Audit downloads use the immutable IDs shown on the page. New activity can appear in the live history while the download still contains the selected entries.
+- Local verification passed all 49 backend tests, including the Phase 7–9 PostGIS suites, and all 54 mobile tests. The suites ran sequentially with a 30-second timeout after concurrent builds and tests exceeded the five-second default. The backend and admin production builds, mobile type check, mobile web export and workspace lint also passed.
+- An HTTP smoke test of the built Next.js console used a synthetic staff session and loopback API fixture. It verified the sign-in screen, support-only navigation, JSON download contents and refusal of downloads after access was revoked.
+- The [staff console guide](../admin/README.md) covers local setup, permission assignment, database tests and the staging walkthrough.
+
 ## Next phase
 
-Complete the live Supabase/API and physical-device acceptance checks for Phases 5–8,
-including push delivery and the two-account quote flow. Phase 9 adds the staff console.
+Complete the Phase 9 walkthrough with staging staff accounts, including sign-in, sign-out and account recovery. Earlier live Supabase/API and physical-device checks still include push delivery and the two-account quote flow. Phase 10 covers staging, restore rehearsal and pilot readiness.
 
 ## Known issues
 

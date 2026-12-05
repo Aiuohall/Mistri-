@@ -6,6 +6,8 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module';
 import type { EnvironmentVariables } from './config/environment.validation';
 import { HealthController } from './health/health.controller';
+import { OperationsController } from './operations/operations.controller';
+import { OperationsService } from './operations/operations.service';
 import { EngagementModule } from './job-engagement/engagement.module';
 import { SettlementController } from './settlement/settlement.controller';
 import { SettlementService } from './settlement/settlement.service';
@@ -40,7 +42,11 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     ServiceRequestsModule,
     EngagementModule,
   ],
-  controllers: [HealthController, SettlementController],
-  providers: [SettlementService, { provide: TopupProvider, useClass: ManualBkashProvider }],
+  controllers: [HealthController, SettlementController, OperationsController],
+  providers: [
+    OperationsService,
+    SettlementService,
+    { provide: TopupProvider, useClass: ManualBkashProvider },
+  ],
 })
 export class AppModule {}

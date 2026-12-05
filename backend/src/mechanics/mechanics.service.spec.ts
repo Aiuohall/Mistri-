@@ -56,6 +56,7 @@ describe('MechanicsService', () => {
       serviceTypes: ['car'],
       isOnline: false,
       locationUpdatedAt: null,
+      verification: 'pending',
     });
   });
 

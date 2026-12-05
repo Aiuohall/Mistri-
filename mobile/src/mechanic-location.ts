@@ -2,7 +2,7 @@ import { Platform } from 'react-native';
 import * as Location from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 import * as SecureStore from 'expo-secure-store';
-import { createApi, isLocationUpdateResult, isValidCoordinate } from './api';
+import { ApiError, createApi, isLocationUpdateResult, isValidCoordinate } from './api';
 import type { LocationUpdateResult } from './api';
 import { apiUrl, auth } from './auth';
 
@@ -22,14 +22,25 @@ if (Platform.OS !== 'web' && typeof TaskManager.defineTask === 'function') {
     const latest = data.locations[data.locations.length - 1];
     const { latitude, longitude } = latest.coords;
     if (!isValidCoordinate(latitude, longitude)) return;
+    const trackingOwner = await SecureStore.getItemAsync(TRACKING_OWNER_KEY);
+    if (!trackingOwner) return;
     const api = createApi(apiUrl, async () => {
       const session = (await auth?.auth.getSession())?.data.session;
       const owner = await SecureStore.getItemAsync(TRACKING_OWNER_KEY);
-      return session && owner === session.user.id ? session.access_token : undefined;
+      return session && owner === trackingOwner && owner === session.user.id
+        ? session.access_token
+        : undefined;
     });
     try {
       await api('/mechanics/me/location', { latitude, longitude }, 'PUT');
-    } catch {
+    } catch (failure) {
+      if (
+        failure instanceof ApiError &&
+        failure.status === 403 &&
+        (await SecureStore.getItemAsync(TRACKING_OWNER_KEY)) === trackingOwner
+      ) {
+        await stopMechanicBackgroundLocation();
+      }
       // Expected 400 throttle/distance rejections or offline errors are ignored in background tasks.
     }
   });

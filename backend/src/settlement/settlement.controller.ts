@@ -65,8 +65,8 @@ export class SettlementController {
 
   @Get('operations/topups')
   @Roles(UserRole.ADMIN)
-  pending() {
-    return this.settlement.pending();
+  pending(@CurrentAuthUser() user: AuthenticatedIdentity) {
+    return this.settlement.pending(user.id);
   }
 
   @Post('operations/topups/:id/decision')
@@ -91,7 +91,7 @@ export class SettlementController {
 
   @Get('operations/wallets/reconciliation')
   @Roles(UserRole.ADMIN)
-  reconcile() {
-    return this.settlement.reconcile();
+  reconcile(@CurrentAuthUser() user: AuthenticatedIdentity) {
+    return this.settlement.reconcile(user.id);
   }
 }

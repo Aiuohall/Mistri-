@@ -47,6 +47,7 @@ export type AvailableJob = {
 };
 
 export type MechanicProfile = {
+  verification?: string;
   userId: string;
   displayName: string;
   bio: string | null;

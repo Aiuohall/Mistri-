@@ -8,6 +8,7 @@ import {
 import { InjectDataSource } from '@nestjs/typeorm';
 import type { DataSource, EntityManager } from 'typeorm';
 import { sandboxRate } from './sandbox';
+import { checkStaff } from '../operations/staff-access';
 import { TopupProvider, type Topup } from './topup-provider';
 
 export interface Quote {
@@ -162,16 +163,30 @@ export class SettlementService {
   }
   private async admin(tx: EntityManager, actor: string) {
     this.checkSandbox();
-    const [admin] = await tx.query("SELECT id FROM users WHERE id=$1 AND role='admin' FOR SHARE", [
-      actor,
-    ]);
-    if (!admin) throw new ForbiddenException();
+    await checkStaff(tx, actor, 'finance');
   }
-  pending() {
+  pending(actor: string) {
     this.checkSandbox();
-    return this.db.query(
-      "SELECT * FROM wallet_topups WHERE status='pending' ORDER BY created_at,id LIMIT 50",
-    );
+    return this.db.transaction(async (tx) => {
+      await checkStaff(tx, actor, 'finance', 'topups');
+      return tx.query(
+        "SELECT * FROM wallet_topups WHERE status='pending' ORDER BY created_at,id LIMIT 50",
+      );
+    });
+  }
+  transfers(actor: string, status: 'pending' | 'approved' | 'rejected', after?: string) {
+    this.checkSandbox();
+    return this.db.transaction(async (tx) => {
+      await checkStaff(tx, actor, 'finance', 'transfers');
+      return tx.query<{ id: string }[]>(
+        `SELECT t.id,t.reference,t.amount,t.status,t.created_at,a.actor_id,a.reason,a.created_at AS decided_at
+       FROM wallet_topups t LEFT JOIN wallet_audit a ON a.source_id=t.id AND a.kind=t.status
+       WHERE t.status=$1 AND ($2::uuid IS NULL OR (t.created_at,t.id) >
+         (SELECT created_at,id FROM wallet_topups WHERE id=$2))
+       ORDER BY t.created_at,t.id LIMIT 26`,
+        [status, after ?? null],
+      );
+    });
   }
   async decide(actor: string, id: string, status: 'approved' | 'rejected', reason: string) {
     return this.db.transaction(async (tx) => {
@@ -247,12 +262,14 @@ export class SettlementService {
       return { action };
     });
   }
-  reconcile() {
+  reconcile(actor: string) {
     this.checkSandbox();
-    return this.db
-      .query(`SELECT w.mechanic_id,w.balance,w.reserved,e.total AS ledger_total,h.total AS hold_total
+    return this.db.transaction(async (tx) => {
+      await checkStaff(tx, actor, 'finance', 'reconciliation');
+      return tx.query(`SELECT w.mechanic_id,w.balance,w.reserved,e.total AS ledger_total,h.total AS hold_total
       FROM wallets w CROSS JOIN LATERAL (SELECT coalesce(sum(amount),0) AS total FROM wallet_entries WHERE mechanic_id=w.mechanic_id) e
       CROSS JOIN LATERAL (SELECT coalesce(sum(fee),0) AS total FROM commission_holds WHERE mechanic_id=w.mechanic_id) h
       WHERE w.balance<>e.total OR w.reserved<>h.total ORDER BY w.mechanic_id LIMIT 50`);
+    });
   }
 }
