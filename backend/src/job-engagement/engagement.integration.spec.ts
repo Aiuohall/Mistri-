@@ -55,7 +55,11 @@ integration('Phase 7 with PostgreSQL/PostGIS', () => {
   afterAll(async () => {
     if (!db?.isInitialized) return;
     try {
-      await db.query('DELETE FROM service_requests WHERE id = $1', [job]);
+      await db.query(
+        'DELETE FROM operations_cases WHERE request_id IN (SELECT id FROM service_requests WHERE customer_id = $1)',
+        [customer],
+      );
+      await db.query('DELETE FROM service_requests WHERE customer_id = $1', [customer]);
       await db.query('DELETE FROM users WHERE id IN ($1,$2,$3)', [customer, mechanic, outsider]);
     } finally {
       await db.destroy();
