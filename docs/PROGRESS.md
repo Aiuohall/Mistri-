@@ -183,6 +183,8 @@
 - Restored the archive into an empty database. All rows matched across eight checked tables, including eight migrations, one service request, one wallet entry and 15 staff audit entries. PostGIS responded after restore. The restore command took 3.36 seconds on this fixture.
 - Deployed staging API (`https://mistri-api-staging.onrender.com`) on Render Free from `main` (`c1cb89c`) against a dedicated Supabase staging project (PostGIS + `uuid-ossp` enabled, Data API disabled, IPv4 Session pooler). All eight migrations applied cleanly through `AddOperations1763670000000` and `GET /health` returned HTTP 200 (`status: ok`, `service: mistri-api`).
 - Connected the Vercel staging admin console (`admin/`) to staging Supabase Auth and the Render API. Verified separate `verification`, `support`, and `finance` staff accounts sign in with role-isolated queues, immutable `read.audit` entries, JSON audit download, production sandbox blocking on `Wallet top-ups`, and clean sign-out.
+- Added a separate `GET /health/ready` PostgreSQL/PostGIS readiness endpoint (HTTP 200 when healthy, HTTP 503 on database failure) while keeping `GET /health` DB-free for process liveness, and added the clean-install GitHub Actions CI workflow (`.github/workflows/ci.yml`) with a PostGIS 16 service container running Phase 7–9 integration suites.
+- Local verification passed Prettier, workspace lint, backend/admin/mobile TypeScript checks, 37 backend unit tests (including 4 health/readiness tests), and 54 mobile tests.
 - The [Phase 10 guide](PHASE_10_SPEC.md) includes the Render/Vercel setup, deployment record, repeatable restore drill and remaining staging and pilot checks.
 
 ## Next checkpoint

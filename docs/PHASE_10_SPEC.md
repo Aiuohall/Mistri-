@@ -24,7 +24,7 @@ In **Environment**, set `NODE_ENV=production` and `DATABASE_SSL=true`. Enter the
 - `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` — the project URL and publishable key from the same staging project.
 - `CORS_ORIGINS` — the exact HTTPS origin of the staging browser client, including the `https://` scheme and no trailing slash (for example `https://<your-admin>.vercel.app`). For an API-only first check, use `https://staging.invalid` until the browser client has a URL.
 
-Select **Deploy Web Service**. The start command applies pending migrations before starting the API. Confirm the deploy revision and migration result in Render's logs, then open `/health` on the assigned public URL and check for `service: mistri-api` and `status: ok`. Production mode disables the test wallet. Render Free instances can sleep, which interrupts background processing. Queue and notification behavior still needs a separate staging check.
+Select **Deploy Web Service**. The start command applies pending migrations before starting the API. Confirm the deploy revision and migration result in Render's logs, then open `/health` on the assigned public URL and check for `service: mistri-api` and `status: ok`. Once Phase 10 is merged to `main`, also check `/health/ready` to verify PostgreSQL and PostGIS readiness separately from process liveness (`database: ok` on HTTP 200, or HTTP 503 when the database is unreachable). Production mode disables the test wallet. Render Free instances can sleep, which interrupts background processing. Queue and notification behavior still needs a separate staging check.
 
 ## Deploy the staging admin console on Vercel
 
@@ -58,7 +58,7 @@ The reported duration measures the restore command on this fixture. Measure reco
 
 ## Remaining release checks
 
-- **Build and staging.** Run clean-install PR checks with PostGIS integration tests. Verify hosting support for WebSockets and background work, limits and backup access. Configure separate staging identity, database, API, admin URL and mobile builds. Apply migrations, deploy the API and worker, then the clients. Check API liveness and database readiness separately.
+- **Build and staging.** Clean-install PR CI with PostGIS 16 integration tests is configured in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml), and API liveness (`/health`) is separated from PostgreSQL/PostGIS readiness (`/health/ready`). Still pending: verify green CI on GitHub, verify hosting support for WebSockets/background work and always-on pilot limits, and verify `/health/ready` on staging after merging to `main`.
 - **Staff access.** On staging, use separate verification, support and finance accounts. Exercise decisions, audit export, sign-out and account recovery using the [staff walkthrough](../admin/README.md).
 - **Two-device job.** With a customer and mechanic, check native maps, permission denial, background location, notification delivery and opening the correct job. Complete the quote, cash confirmation and reconciliation in English and Bangla. Record provider-statement verification separately from the [sandbox settlement checks](PHASE_8_SPEC.md).
 - **Release recovery.** Restore a staging backup to an isolated target, verify migration history and wallet reconciliation, then run the compatible previous API against the restored schema. Record recovery time and the operator responsible for rollback.
