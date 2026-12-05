@@ -1,4 +1,4 @@
-import { signIn, signOut } from './actions';
+import { requestPasswordReset, signIn, signOut } from './actions';
 import { Queue } from './queues';
 import { Audit, queues, StaffQueue, type QueueName } from './staff-queues';
 import { apiRequest, authUrl, publishableKey, sessionToken } from './session';
@@ -19,6 +19,11 @@ const notices: Record<string, string> = {
   invalid: 'Choose a decision and enter a reason of up to 500 characters.',
   conflict: 'This transfer already has a decision. Check the approved and rejected queues.',
   verify: 'The decision could not be confirmed. Check the transfer history before retrying.',
+  reset_sent:
+    'If that staff email is registered, a password reset link has been sent. Check your inbox.',
+  password_updated: 'Password updated. Sign in with your new password.',
+  rate_limited: 'Too many reset requests. Wait a few minutes and try again.',
+  invalid_email: 'Enter a valid staff email address.',
 };
 type Params = Promise<Record<string, string | string[] | undefined>>;
 export default async function Home({ searchParams }: { searchParams: Params }) {
@@ -54,6 +59,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
     params.view === 'audit' ? 'audit' : (allowed.find((key) => params.view === key) ?? allowed[0]);
   const status = typeof params.status === 'string' ? params.status : undefined;
   const after = typeof params.after === 'string' ? params.after : undefined;
+  const forgotMode = params.mode === 'forgot';
   return (
     <>
       <header>
@@ -149,8 +155,8 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
         ) : (
           <section className="signin">
             <p className="kicker">Operations console</p>
-            <h1>Staff sign-in</h1>
-            {token && (
+            <h1>{forgotMode ? 'Reset staff password' : 'Staff sign-in'}</h1>
+            {token && !forgotMode && (
               <p role="alert">
                 {access?.status === 403
                   ? notices.denied
@@ -161,6 +167,19 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
             )}
             {!configured ? (
               <p role="status">{notices.setup}</p>
+            ) : forgotMode ? (
+              <form action={requestPasswordReset}>
+                <p className="meta">
+                  Enter your staff email address to receive a one-time recovery link from Supabase
+                  Auth.
+                </p>
+                <label>
+                  Staff email
+                  <input type="email" name="email" autoComplete="username" required />
+                </label>
+                <button>Send recovery link</button>
+                <a href="/">Back to sign-in</a>
+              </form>
             ) : (
               <form action={signIn}>
                 <label>
@@ -172,6 +191,7 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
                   <input type="password" name="password" autoComplete="current-password" required />
                 </label>
                 <button>Sign in</button>
+                <a href="/?mode=forgot">Forgot password?</a>
               </form>
             )}
           </section>

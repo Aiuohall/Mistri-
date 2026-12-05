@@ -54,6 +54,9 @@ export const english = {
   'account.check_your_email_to_confirm_your_account': 'Check your email to confirm your account.',
   'account.sign_in': 'Sign in',
   'account.create_account': 'Create account',
+  'account.forgot_password': 'Forgot password?',
+  'account.reset_email_sent':
+    'If an account exists for that email, a password reset link has been sent.',
   'account.sign_out': 'Sign out',
   'account.please_try_again': 'Please try again.',
   'account.checking_account': 'Checking account…',
@@ -248,6 +251,8 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'account.check_your_email_to_confirm_your_account': 'অ্যাকাউন্ট নিশ্চিত করতে ইমেইল দেখুন।',
   'account.sign_in': 'সাইন ইন',
   'account.create_account': 'অ্যাকাউন্ট তৈরি',
+  'account.forgot_password': 'পাসওয়ার্ড ভুলে গেছেন?',
+  'account.reset_email_sent': 'এই ইমেইলে কোনো অ্যাকাউন্ট থাকলে পাসওয়ার্ড রিসেট লিংক পাঠানো হয়েছে।',
   'account.sign_out': 'সাইন আউট',
   'account.please_try_again': 'আবার চেষ্টা করুন।',
   'account.checking_account': 'অ্যাকাউন্ট যাচাই হচ্ছে…',

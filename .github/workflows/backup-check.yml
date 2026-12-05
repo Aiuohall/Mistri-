@@ -1,0 +1,105 @@
+name: Weekly Backup Restore Check
+
+on:
+  schedule:
+    # Sundays at 02:00 UTC (08:00 Asia/Dhaka)
+    - cron: '0 2 * * 0'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup-check
+  cancel-in-progress: true
+
+jobs:
+  restore-drill:
+    name: Dump, restore, and reconcile staging database
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: restore_check_password
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - name: Verify STAGING_DATABASE_URL secret is configured
+        id: config
+        env:
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+        run: |
+          if [ -z "$STAGING_DATABASE_URL" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "### Backup restore check skipped"
+              echo "Add the \`STAGING_DATABASE_URL\` secret (Supabase Session pooler URI) in repository Settings -> Secrets and variables -> Actions to enable weekly automated restore checks."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Install PostgreSQL 16 client tools
+        if: steps.config.outputs.configured == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client-16 || sudo apt-get install -y -qq postgresql-client
+
+      - name: Dump staging public schema and restore to isolated PostGIS target
+        if: steps.config.outputs.configured == 'true'
+        env:
+          STAGING_DATABASE_URL: ${{ secrets.STAGING_DATABASE_URL }}
+          PGPASSWORD: restore_check_password
+        run: |
+          set -euo pipefail
+          pg_dump --schema=public --no-owner --no-privileges -Fc "$STAGING_DATABASE_URL" -f /tmp/staging.dump
+          createdb -h 127.0.0.1 -U postgres mistri_restore_check
+          psql -h 127.0.0.1 -U postgres -d mistri_restore_check -v ON_ERROR_STOP=1 \
+            -c 'CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS "uuid-ossp"; CREATE EXTENSION IF NOT EXISTS pgcrypto;'
+          START_MS=$(date +%s%3N)
+          pg_restore --exit-on-error --no-owner --no-privileges --single-transaction \
+            -h 127.0.0.1 -U postgres -d mistri_restore_check /tmp/staging.dump
+          END_MS=$(date +%s%3N)
+          DURATION_MS=$((END_MS - START_MS))
+
+          POSTGIS_VER=$(psql -XAt -h 127.0.0.1 -U postgres -d mistri_restore_check -v ON_ERROR_STOP=1 -c 'SELECT PostGIS_Version()')
+          MIGRATIONS=$(psql -XAt -h 127.0.0.1 -U postgres -d mistri_restore_check -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM typeorm_migrations')
+          DISCREPANCIES=$(psql -XAt -h 127.0.0.1 -U postgres -d mistri_restore_check -v ON_ERROR_STOP=1 -c "
+            SELECT count(*)
+            FROM wallets w
+            CROSS JOIN LATERAL (SELECT coalesce(sum(amount), 0) AS total FROM wallet_entries WHERE mechanic_id = w.mechanic_id) e
+            CROSS JOIN LATERAL (SELECT coalesce(sum(fee), 0) AS total FROM commission_holds WHERE mechanic_id = w.mechanic_id) h
+            WHERE w.balance <> e.total OR w.reserved <> h.total
+          ")
+
+          if [ "$MIGRATIONS" -lt 8 ]; then
+            echo "Expected at least 8 migrations, found $MIGRATIONS"
+            exit 1
+          fi
+          if [ "$DISCREPANCIES" -ne 0 ]; then
+            echo "Wallet reconciliation found $DISCREPANCIES discrepancy(ies)!"
+            exit 1
+          fi
+
+          {
+            echo "### Weekly backup restore check passed"
+            echo "- Restore duration: **${DURATION_MS} ms**"
+            echo "- PostGIS: \`${POSTGIS_VER}\`"
+            echo "- Applied migrations: **${MIGRATIONS}**"
+            echo "- Wallet reconciliation discrepancies: **${DISCREPANCIES}**"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove temporary dump file
+        if: always()
+        run: rm -f /tmp/staging.dump
