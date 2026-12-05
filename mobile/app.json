@@ -6,6 +6,22 @@
     "orientation": "portrait",
     "scheme": "mistri",
     "userInterfaceStyle": "light",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#163c32"
+    },
+    "ios": {
+      "bundleIdentifier": "com.aiuohall.mistri"
+    },
+    "android": {
+      "package": "com.aiuohall.mistri",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#163c32"
+      }
+    },
     "plugins": [
       "expo-router",
       [
@@ -18,7 +34,12 @@
         }
       ],
       "expo-secure-store",
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "color": "#163c32"
+        }
+      ],
       [
         "expo-location",
         {
@@ -34,6 +55,16 @@
     ],
     "experiments": {
       "typedRoutes": true
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "91b697ab-b4e2-4e67-b77b-9e7b8cf98ba4"
+      }
     }
   }
 }
