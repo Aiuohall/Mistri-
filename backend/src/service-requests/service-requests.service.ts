@@ -2,12 +2,16 @@ import {
   BadRequestException,
   ConflictException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
 
+import { JobEventsGateway } from '../job-engagement/job-events.gateway';
+import { JobOutbox } from '../job-engagement/job-outbox.service';
 import { MechanicProfile } from '../mechanics/mechanic-profile.entity';
 import { sandboxRate } from '../settlement/sandbox';
 import { Vehicle } from '../vehicles/vehicle.entity';
@@ -41,6 +45,9 @@ interface ServiceRequestRow {
   vehicle_production_year: number | string | null;
   vehicle_registration_number: string | null;
   mechanic_display_name: string | null;
+  mechanic_latitude?: number | string | null;
+  mechanic_longitude?: number | string | null;
+  mechanic_location_updated_at?: Date | string | null;
   accepted_at: Date | string | null;
   completed_at: Date | string | null;
   paid_at: Date | string | null;
@@ -95,6 +102,23 @@ const REQUEST_SELECT = `
     v."production_year" AS "vehicle_production_year",
     v."registration_number" AS "vehicle_registration_number",
     m."display_name" AS "mechanic_display_name",
+    CASE
+      WHEN sr."status" IN ('assigned', 'en_route', 'arrived', 'in_progress')
+        AND m."current_location" IS NOT NULL
+      THEN ST_Y(m."current_location"::geometry)
+      ELSE NULL
+    END AS "mechanic_latitude",
+    CASE
+      WHEN sr."status" IN ('assigned', 'en_route', 'arrived', 'in_progress')
+        AND m."current_location" IS NOT NULL
+      THEN ST_X(m."current_location"::geometry)
+      ELSE NULL
+    END AS "mechanic_longitude",
+    CASE
+      WHEN sr."status" IN ('assigned', 'en_route', 'arrived', 'in_progress')
+      THEN m."location_updated_at"
+      ELSE NULL
+    END AS "mechanic_location_updated_at",
     sr."accepted_at",
     sr."completed_at",
     sr."paid_at",
@@ -115,6 +139,8 @@ export class ServiceRequestsService {
     private readonly vehiclesRepository: Repository<Vehicle>,
     @InjectRepository(MechanicProfile)
     private readonly mechanicsRepository: Repository<MechanicProfile>,
+    @Optional() @Inject(JobOutbox) private readonly jobOutbox?: JobOutbox,
+    @Optional() @Inject(JobEventsGateway) private readonly jobEventsGateway?: JobEventsGateway,
   ) {}
 
   async create(customerId: string, dto: CreateServiceRequestDto): Promise<ServiceRequestResponse> {
@@ -141,6 +167,13 @@ export class ServiceRequestsService {
       cancelledAt: null,
     });
     const savedRequest = await this.serviceRequestsRepository.save(request);
+    void this.jobOutbox
+      ?.notifyOnlineMechanicsOfNewCall(savedRequest.id, {
+        serviceType: dto.serviceType,
+        vehicleLabel: vehicle.label,
+        vehicleType: vehicle.type,
+      })
+      .catch(() => undefined);
 
     return this.getForParticipant(customerId, savedRequest.id);
   }
@@ -227,6 +260,8 @@ export class ServiceRequestsService {
     if (!updated[0]) {
       await this.throwAcceptanceFailure(requestId);
     }
+
+    this.jobEventsGateway?.notifyJobAssigned([mechanicId], { jobId: requestId });
 
     return this.getForParticipant(mechanicId, requestId);
   }
@@ -416,7 +451,19 @@ export class ServiceRequestsService {
       },
       mechanic:
         row.mechanic_id && row.mechanic_display_name
-          ? { id: row.mechanic_id, displayName: row.mechanic_display_name }
+          ? {
+              id: row.mechanic_id,
+              displayName: row.mechanic_display_name,
+              ...(row.mechanic_latitude != null && row.mechanic_longitude != null
+                ? {
+                    latitude: Number(row.mechanic_latitude),
+                    longitude: Number(row.mechanic_longitude),
+                    locationUpdatedAt: this.toIsoStringOrNull(
+                      row.mechanic_location_updated_at ?? null,
+                    ),
+                  }
+                : {}),
+            }
           : null,
       acceptedAt: this.toIsoStringOrNull(row.accepted_at),
       completedAt: this.toIsoStringOrNull(row.completed_at),

@@ -32,6 +32,15 @@ export class AssignedMechanicResponse {
 
   @ApiProperty({ example: 'Rahim Auto Care' })
   displayName!: string;
+
+  @ApiPropertyOptional({ example: 23.7512, nullable: true })
+  latitude?: number | null;
+
+  @ApiPropertyOptional({ example: 90.3765, nullable: true })
+  longitude?: number | null;
+
+  @ApiPropertyOptional({ format: 'date-time', nullable: true })
+  locationUpdatedAt?: string | null;
 }
 
 export class AvailableRequestVehicleResponse {

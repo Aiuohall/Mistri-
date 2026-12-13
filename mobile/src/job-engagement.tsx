@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { ApiError, readList } from './api';
 import type { Job, createApi } from './api';
 import { useJobUpdate } from './job-updates';
-import { Button, Field, Heading, Notice, styles, useCopy } from './ui';
+import { Button, Field, Heading, Notice, palette, styles, useCopy } from './ui';
 
 type Api = ReturnType<typeof createApi>;
 type Message = { id: string; senderId: string; body: string; createdAt: string };
@@ -112,43 +112,78 @@ export function JobConversation({ job, api, userId }: { job: Job; api: Api; user
   };
 
   return (
-    <View style={styles.card}>
+    <View style={engageStyles.panel}>
       <Button
         title={c(open ? 'engagement.close_chat' : 'engagement.open_chat')}
+        variant={open ? 'secondary' : 'primary'}
+        size="sm"
         onPress={() => setOpen(!open)}
       />
       {open && (
         <>
-          <Heading>{c('engagement.chat')}</Heading>
-          {loading && <Text accessibilityLiveRegion="polite">{c('customer.loading')}</Text>}
+          <View style={styles.rowBetween}>
+            <Heading>{c('engagement.chat')}</Heading>
+            <Button
+              title={c('customer.refresh')}
+              variant="secondary"
+              size="sm"
+              disabled={loading}
+              onPress={() => void load()}
+            />
+          </View>
+          {loading && (
+            <Text accessibilityLiveRegion="polite" style={styles.mutedText}>
+              {c('customer.loading')}
+            </Text>
+          )}
           {error && <Notice>{c('engagement.error')}</Notice>}
-          <Button title={c('customer.refresh')} disabled={loading} onPress={() => void load()} />
-          {!loading && !error && !items.length && <Text>{c('engagement.no_messages')}</Text>}
+          {!loading && !error && !items.length && (
+            <Text style={styles.mutedText}>{c('engagement.no_messages')}</Text>
+          )}
           {cursor && (
             <Button
               title={c('engagement.older_messages')}
+              variant="secondary"
+              size="sm"
               disabled={loading}
               onPress={() => void load(cursor)}
             />
           )}
-          {[...items].reverse().map((item) => (
-            <View key={item.id}>
-              <Text>{c(item.senderId === userId ? 'engagement.you' : 'engagement.other')}</Text>
-              <Text>{item.body}</Text>
-              {item.senderId !== userId &&
-                (reported.includes(item.id) ? (
-                  <Text>{c('engagement.reported')}</Text>
-                ) : (
-                  <Button
-                    title={c('engagement.report')}
-                    disabled={reporting !== null}
-                    onPress={() => void report(item.id)}
-                  />
-                ))}
-            </View>
-          ))}
+          <View style={engageStyles.thread}>
+            {[...items].reverse().map((item) => {
+              const isMine = item.senderId === userId;
+              return (
+                <View
+                  key={item.id}
+                  style={[
+                    engageStyles.bubble,
+                    isMine ? engageStyles.bubbleMine : engageStyles.bubbleOther,
+                  ]}
+                >
+                  <Text style={[engageStyles.senderLabel, isMine && engageStyles.senderLabelMine]}>
+                    {c(isMine ? 'engagement.you' : 'engagement.other')}
+                  </Text>
+                  <Text style={[engageStyles.messageText, isMine && engageStyles.messageTextMine]}>
+                    {item.body}
+                  </Text>
+                  {!isMine &&
+                    (reported.includes(item.id) ? (
+                      <Text style={engageStyles.reportedText}>{c('engagement.reported')}</Text>
+                    ) : (
+                      <Button
+                        title={c('engagement.report')}
+                        variant="ghost"
+                        size="sm"
+                        disabled={reporting !== null}
+                        onPress={() => void report(item.id)}
+                      />
+                    ))}
+                </View>
+              );
+            })}
+          </View>
           {writable ? (
-            <>
+            <View style={engageStyles.composer}>
               <Field
                 label={c('engagement.message')}
                 value={body}
@@ -159,12 +194,13 @@ export function JobConversation({ job, api, userId }: { job: Job; api: Api; user
               />
               <Button
                 title={c('engagement.send')}
+                variant="accent"
                 disabled={sending || !body.trim()}
                 onPress={() => void send()}
               />
-            </>
+            </View>
           ) : (
-            <Text>{c('engagement.read_only')}</Text>
+            <Text style={styles.mutedText}>{c('engagement.read_only')}</Text>
           )}
         </>
       )}
@@ -191,16 +227,45 @@ export function JobReview({ jobId, api }: { jobId: string; api: Api }) {
       setBusy(false);
     }
   };
-  if (state === 'done') return <Text>{c('engagement.review_saved')}</Text>;
+  if (state === 'done')
+    return (
+      <View style={engageStyles.successPill}>
+        <Text style={engageStyles.successText}>{c('engagement.review_saved')}</Text>
+      </View>
+    );
   if (state === 'conflict') return <Notice>{c('engagement.review_unavailable')}</Notice>;
   return (
-    <View style={styles.card}>
+    <View style={engageStyles.panel}>
       <Button
         title={c(expanded ? 'engagement.close_review' : 'engagement.review')}
+        variant={expanded ? 'secondary' : 'accent'}
+        size="sm"
         onPress={() => setExpanded(!expanded)}
       />
       {expanded && (
         <>
+          <Text style={styles.mutedText}>{c('ui.tap_stars_hint')}</Text>
+          <View style={engageStyles.starRow}>
+            {[1, 2, 3, 4, 5].map((star) => (
+              <Pressable
+                key={star}
+                accessibilityRole="button"
+                accessibilityLabel={`${star} / 5`}
+                disabled={busy}
+                onPress={() => setRating(star)}
+                style={engageStyles.starBtn}
+              >
+                <Text
+                  style={[
+                    engageStyles.starGlyph,
+                    star <= rating ? engageStyles.starFilled : engageStyles.starEmpty,
+                  ]}
+                >
+                  ★
+                </Text>
+              </Pressable>
+            ))}
+          </View>
           <Field
             label={c('engagement.rating')}
             value={rating ? String(rating) : ''}
@@ -220,6 +285,7 @@ export function JobReview({ jobId, api }: { jobId: string; api: Api }) {
           {state === 'error' && <Notice>{c('engagement.error')}</Notice>}
           <Button
             title={c('engagement.submit_review')}
+            variant="primary"
             disabled={busy || !rating}
             onPress={() => void submit()}
           />
@@ -228,3 +294,87 @@ export function JobReview({ jobId, api }: { jobId: string; api: Api }) {
     </View>
   );
 }
+
+const engageStyles = StyleSheet.create({
+  panel: {
+    backgroundColor: palette.surfaceMuted,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 16,
+    padding: 14,
+    gap: 10,
+  },
+  thread: {
+    gap: 8,
+  },
+  bubble: {
+    maxWidth: '88%',
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    gap: 3,
+  },
+  bubbleMine: {
+    alignSelf: 'flex-end',
+    backgroundColor: palette.primary,
+  },
+  bubbleOther: {
+    alignSelf: 'flex-start',
+    backgroundColor: palette.surface,
+    borderWidth: 1,
+    borderColor: palette.border,
+  },
+  senderLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: palette.textMuted,
+  },
+  senderLabelMine: {
+    color: '#A7F3D0',
+  },
+  messageText: {
+    fontSize: 14,
+    color: palette.text,
+    lineHeight: 20,
+  },
+  messageTextMine: {
+    color: '#FFFFFF',
+  },
+  reportedText: {
+    fontSize: 11,
+    color: palette.dangerText,
+    fontWeight: '600',
+  },
+  composer: {
+    gap: 8,
+  },
+  starRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  starBtn: {
+    padding: 4,
+  },
+  starGlyph: {
+    fontSize: 30,
+  },
+  starFilled: {
+    color: palette.warning,
+  },
+  starEmpty: {
+    color: palette.borderStrong,
+  },
+  successPill: {
+    backgroundColor: palette.accentSoft,
+    borderWidth: 1,
+    borderColor: palette.accentBorder,
+    borderRadius: 12,
+    padding: 12,
+  },
+  successText: {
+    color: palette.primary,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+});

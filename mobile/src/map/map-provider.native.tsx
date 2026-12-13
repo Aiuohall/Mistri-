@@ -1,78 +1,94 @@
-import Constants from 'expo-constants';
-import { Platform, StyleSheet, Text, View } from 'react-native';
-import MapView, { Circle, Marker } from 'react-native-maps';
+import { useEffect, useMemo, useRef } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { WebView } from 'react-native-webview';
+import { openInGoogleMaps } from './google-maps';
+import { buildLeafletMapHtml, serializeLeafletState } from './leaflet-html';
 import type { MapProviderProps } from './types';
-
-function deltaForRadius(radiusMeters?: number): number {
-  if (!radiusMeters) return 0.015;
-  return Math.max(0.015, Math.min(0.4, (radiusMeters / 111_000) * 2.4));
-}
-
-function isNativeMapEnabled(): boolean {
-  if (Platform.OS === 'ios') return true;
-  return Constants.expoConfig?.extra?.mapsConfigured === true;
-}
 
 export function MapProvider({
   center,
   radiusMeters,
   pins = [],
+  route,
   title,
   attribution,
+  googleMapsTarget,
+  googleMapsOrigin,
+  googleMapsMode = 'view',
+  googleMapsLabel = 'Open in Google Maps',
+  liveStatus,
+  height = 250,
 }: MapProviderProps) {
-  const delta = deltaForRadius(radiusMeters);
-  const showNativeMap = isNativeMapEnabled();
+  const webViewRef = useRef<WebView<object> | null>(null);
+  const loadedRef = useRef(false);
+
+  const initialHtml = useMemo(
+    () =>
+      buildLeafletMapHtml({
+        center,
+        radiusMeters,
+        pins,
+        route,
+      }),
+    // Build initial HTML once so live location updates inject smoothly without reloading tiles.
+    [],
+  );
+
+  useEffect(() => {
+    if (!loadedRef.current) return;
+    const payload = serializeLeafletState({ center, radiusMeters, pins, route });
+    webViewRef.current?.injectJavaScript(
+      `window.updateMistriMap && window.updateMistriMap(${payload}); true;`,
+    );
+  }, [center, radiusMeters, pins, route]);
+
+  const target = googleMapsTarget ?? center;
+
   return (
     <View accessibilityLabel={title} style={mapStyles.container}>
-      <Text style={mapStyles.title}>{title}</Text>
-      {showNativeMap ? (
-        <MapView
+      <View style={mapStyles.header}>
+        <Text style={mapStyles.title}>{title}</Text>
+        {liveStatus && <Text style={mapStyles.liveBadge}>{liveStatus}</Text>}
+      </View>
+      <View style={[mapStyles.mapWrap, { height }]}>
+        <WebView<object>
+          ref={webViewRef}
+          originWhitelist={['*']}
+          source={{ html: initialHtml, baseUrl: 'https://mistri.app/' }}
           style={mapStyles.map}
-          initialRegion={{
-            latitude: center.latitude,
-            longitude: center.longitude,
-            latitudeDelta: delta,
-            longitudeDelta: delta,
+          javaScriptEnabled
+          domStorageEnabled
+          nestedScrollEnabled
+          scrollEnabled
+          onLoadEnd={() => {
+            loadedRef.current = true;
+            const payload = serializeLeafletState({ center, radiusMeters, pins, route });
+            webViewRef.current?.injectJavaScript(
+              `window.updateMistriMap && window.updateMistriMap(${payload}); true;`,
+            );
           }}
-          region={{
-            latitude: center.latitude,
-            longitude: center.longitude,
-            latitudeDelta: delta,
-            longitudeDelta: delta,
-          }}
+        />
+      </View>
+      <View style={mapStyles.footer}>
+        <Text style={mapStyles.coords}>
+          {target.latitude.toFixed(5)}, {target.longitude.toFixed(5)}
+        </Text>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={googleMapsLabel}
+          onPress={() =>
+            void openInGoogleMaps({
+              destination: target,
+              origin: googleMapsOrigin,
+              mode: googleMapsMode,
+            })
+          }
+          style={mapStyles.mapsButton}
         >
-          {radiusMeters && (
-            <Circle
-              center={center}
-              radius={radiusMeters}
-              strokeColor="rgba(23, 98, 78, 0.7)"
-              fillColor="rgba(23, 98, 78, 0.12)"
-            />
-          )}
-          {pins.map((pin) => (
-            <Marker
-              key={pin.id}
-              coordinate={pin.coordinate}
-              title={pin.title}
-              description={pin.description}
-            />
-          ))}
-        </MapView>
-      ) : (
-        <View style={mapStyles.fallback}>
-          <Text style={mapStyles.coords}>
-            {center.latitude.toFixed(5)}, {center.longitude.toFixed(5)}
-            {radiusMeters ? ` (${Math.round(radiusMeters / 1000)} km)` : ''}
-          </Text>
-          {pins.map((pin) => (
-            <Text key={pin.id} style={mapStyles.pinText}>
-              • {pin.title}
-              {pin.description ? ` — ${pin.description}` : ''}
-            </Text>
-          ))}
-        </View>
-      )}
-      <Text style={mapStyles.attribution}>{attribution}</Text>
+          <Text style={mapStyles.mapsButtonText}>{googleMapsLabel}</Text>
+        </Pressable>
+        <Text style={mapStyles.attribution}>{attribution}</Text>
+      </View>
     </View>
   );
 }
@@ -80,42 +96,65 @@ export function MapProvider({
 const mapStyles = StyleSheet.create({
   container: {
     borderWidth: 1,
-    borderColor: '#b7cbc1',
-    borderRadius: 8,
+    borderColor: '#E5E7EB',
+    borderRadius: 18,
     overflow: 'hidden',
-    backgroundColor: '#f3f8f5',
+    backgroundColor: '#FFFFFF',
+  },
+  header: {
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 8,
+    gap: 4,
   },
   title: {
     fontSize: 15,
+    fontWeight: '800',
+    color: '#111827',
+  },
+  liveBadge: {
+    alignSelf: 'flex-start',
+    fontSize: 12,
     fontWeight: '700',
-    color: '#123b32',
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 6,
+    color: '#0F5C47',
+    backgroundColor: '#E8F8F2',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    overflow: 'hidden',
+  },
+  mapWrap: {
+    width: '100%',
+    backgroundColor: '#E9F2EE',
   },
   map: {
-    width: '100%',
-    height: 220,
+    flex: 1,
+    backgroundColor: '#E9F2EE',
   },
-  fallback: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    gap: 6,
-    backgroundColor: '#e8f1ec',
+  footer: {
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 8,
   },
   coords: {
-    fontSize: 13,
+    fontSize: 12,
     fontWeight: '600',
-    color: '#17624e',
+    color: '#6B7280',
   },
-  pinText: {
-    fontSize: 13,
-    color: '#123b32',
+  mapsButton: {
+    backgroundColor: '#1A73E8',
+    borderRadius: 12,
+    paddingVertical: 11,
+    paddingHorizontal: 14,
+    alignItems: 'center',
+  },
+  mapsButtonText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
   },
   attribution: {
-    fontSize: 12,
-    color: '#5a6e66',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    fontSize: 11,
+    color: '#6B7280',
   },
 });

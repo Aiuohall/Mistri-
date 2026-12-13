@@ -31,7 +31,12 @@ export type Job = {
   latitude: number;
   longitude: number;
   vehicle: Vehicle;
-  mechanic: { displayName: string } | null;
+  mechanic: {
+    displayName: string;
+    latitude?: number | null;
+    longitude?: number | null;
+    locationUpdatedAt?: string | null;
+  } | null;
   acceptedAt?: string | null;
   completedAt?: string | null;
   paidAt?: string | null;
@@ -169,7 +174,11 @@ export function isJob(value: unknown): value is Job {
     optionalIso(j.cancelledAt) &&
     optionalIso(j.createdAt) &&
     (j.mechanic === null ||
-      (typeof j.mechanic === 'object' && typeof j.mechanic?.displayName === 'string'))
+      (typeof j.mechanic === 'object' &&
+        typeof j.mechanic?.displayName === 'string' &&
+        ((j.mechanic.latitude == null && j.mechanic.longitude == null) ||
+          isValidCoordinate(j.mechanic.latitude, j.mechanic.longitude)) &&
+        optionalIso(j.mechanic.locationUpdatedAt)))
   );
 }
 

@@ -1,5 +1,6 @@
 import { sign } from 'jsonwebtoken';
 import type { Namespace, Socket } from 'socket.io';
+import type { DataSource } from 'typeorm';
 import type { SupabaseJwtVerifier } from '../auth/supabase-jwt-verifier.service';
 import { UserRole } from '../users/user-role.enum';
 import type { UsersService } from '../users/users.service';
@@ -65,4 +66,58 @@ it.each([
   const { authenticate, join } = setup(role, verified);
   await expect(authenticate()).resolves.toEqual(new Error('Unauthorized'));
   expect(join).not.toHaveBeenCalled();
+});
+
+it('relays valid mechanic live location events only to the active job customer', async () => {
+  const verifyAccessToken = jest.fn(async () => ({ id: 'mechanic-1' }));
+  const findById = jest.fn(async () => ({ role: UserRole.MECHANIC }));
+  const query = jest.fn(async () => [{ customer_id: 'customer-1' }]);
+  const gateway = new JobEventsGateway(
+    { verifyAccessToken } as unknown as SupabaseJwtVerifier,
+    { findById } as unknown as UsersService,
+    { query } as unknown as DataSource,
+  );
+  const emit = jest.fn();
+  const to = jest.fn(() => ({ emit }));
+  (gateway as unknown as { namespace: unknown }).namespace = { to };
+  let authorize: ((socket: Socket, next: (error?: Error) => void) => void) | undefined;
+  gateway.afterInit({
+    use: (fn: typeof authorize) => {
+      authorize = fn;
+    },
+  } as unknown as Namespace);
+  const handlers: Record<string, (data: unknown) => void> = {};
+  let onDisconnect: (() => void) | undefined;
+  const socket = {
+    handshake: {
+      auth: { token: sign({ sub: 'mechanic-1' }, 'local-fixture', { expiresIn: 60 }) },
+    },
+    join: jest.fn(),
+    once: jest.fn((event: string, cb: () => void) => {
+      if (event === 'disconnect') onDisconnect = cb;
+    }),
+    on: jest.fn((event: string, cb: (data: unknown) => void) => {
+      handlers[event] = cb;
+    }),
+    disconnect: jest.fn(),
+  };
+
+  try {
+    await new Promise<void>((resolve) => authorize?.(socket as unknown as Socket, () => resolve()));
+    const jobId = 'e3c4a1cf-0fa3-4d0d-a2a6-cb560c85b1ae';
+    handlers['mechanic:location']?.({ jobId, latitude: 23.7512, longitude: 90.3765 });
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('FROM service_requests'), [
+      jobId,
+      'mechanic-1',
+    ]);
+    expect(to).toHaveBeenCalledWith('customer-1');
+    expect(emit).toHaveBeenCalledWith(
+      'job:location',
+      expect.objectContaining({ jobId, latitude: 23.7512, longitude: 90.3765 }),
+    );
+  } finally {
+    onDisconnect?.();
+  }
 });

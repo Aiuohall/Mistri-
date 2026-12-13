@@ -10,5 +10,6 @@ import { JobOutbox } from './job-outbox.service';
   imports: [AuthModule, UsersModule],
   controllers: [EngagementController],
   providers: [EngagementService, JobEventsGateway, JobOutbox],
+  exports: [JobEventsGateway, JobOutbox],
 })
 export class EngagementModule {}
