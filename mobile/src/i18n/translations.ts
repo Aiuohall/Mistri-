@@ -230,6 +230,12 @@ export const english = {
   'ui.customer_mode': 'Customer',
   'ui.mechanic_mode': 'Mechanic',
   'ui.tap_stars_hint': 'Tap stars or enter 1–5',
+  'update.available_title': 'New update available',
+  'update.required_title': 'Update required',
+  'update.default_message': 'A newer version of Mistri is ready with improvements and fixes.',
+  'update.now': 'Update now',
+  'update.later': 'Later',
+  'update.version_label': 'Version',
 } as const;
 export type TranslationKey = keyof typeof english;
 export const bangla: Partial<Record<TranslationKey, string>> = {
@@ -459,6 +465,12 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'ui.customer_mode': 'গ্রাহক',
   'ui.mechanic_mode': 'মিস্ত্রি',
   'ui.tap_stars_hint': 'তারকায় ট্যাপ করুন অথবা ১–৫ লিখুন',
+  'update.available_title': 'নতুন আপডেট এসেছে',
+  'update.required_title': 'আপডেট করা আবশ্যক',
+  'update.default_message': 'আরও ভালো অভিজ্ঞতা ও সমস্যার সমাধানসহ মিস্ত্রির নতুন সংস্করণ পাওয়া যাচ্ছে।',
+  'update.now': 'এখনই আপডেট করুন',
+  'update.later': 'পরে',
+  'update.version_label': 'সংস্করণ',
 };
 export type AppLanguage = 'en' | 'bn';
 function nest(messages: Partial<Record<TranslationKey, string>>) {
