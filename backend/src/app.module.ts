@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthModule } from './auth/auth.module';
 import type { EnvironmentVariables } from './config/environment.validation';
+import { AppVersionController } from './health/app-version.controller';
 import { HealthController } from './health/health.controller';
 import { OperationsController } from './operations/operations.controller';
 import { OperationsService } from './operations/operations.service';
@@ -42,7 +43,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
     ServiceRequestsModule,
     EngagementModule,
   ],
-  controllers: [HealthController, SettlementController, OperationsController],
+  controllers: [HealthController, AppVersionController, SettlementController, OperationsController],
   providers: [
     OperationsService,
     SettlementService,

@@ -4,6 +4,7 @@ import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
 import { ensureNotificationChannels } from '../src/alert-sound';
+import { AppUpdatePrompt } from '../src/app-update';
 import { AppLocaleProvider } from '../src/i18n/app-locale';
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -27,6 +28,7 @@ export default function RootLayout() {
     <AppLocaleProvider>
       <StatusBar style="dark" />
       <Stack screenOptions={{ headerShown: false }} />
+      <AppUpdatePrompt />
     </AppLocaleProvider>
   );
 }

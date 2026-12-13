@@ -12,7 +12,15 @@ export interface EnvironmentVariables {
   SUPABASE_URL: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
   SUPABASE_JWT_AUDIENCE: string;
+  MOBILE_LATEST_VERSION?: string;
+  MOBILE_MIN_VERSION?: string;
+  MOBILE_ANDROID_UPDATE_URL?: string;
+  MOBILE_IOS_UPDATE_URL?: string;
+  MOBILE_UPDATE_MESSAGE?: string;
 }
+
+const semverSchema = Joi.string().pattern(/^\d+\.\d+\.\d+$/);
+const httpsUrlSchema = Joi.string().uri({ scheme: ['https'] });
 
 const databaseUrlSchema = Joi.string().uri({ scheme: ['postgres', 'postgresql'] });
 const supabaseUrlSchema = Joi.string().uri({ scheme: ['http', 'https'] });
@@ -81,6 +89,11 @@ const environmentSchema = Joi.object<EnvironmentVariables>({
     otherwise: Joi.string().allow('').optional(),
   }),
   SUPABASE_JWT_AUDIENCE: Joi.string().default('authenticated'),
+  MOBILE_LATEST_VERSION: semverSchema.allow('').optional().default(''),
+  MOBILE_MIN_VERSION: semverSchema.allow('').optional().default(''),
+  MOBILE_ANDROID_UPDATE_URL: httpsUrlSchema.allow('').optional().default(''),
+  MOBILE_IOS_UPDATE_URL: httpsUrlSchema.allow('').optional().default(''),
+  MOBILE_UPDATE_MESSAGE: Joi.string().max(300).allow('').optional().default(''),
 }).unknown(true);
 
 export function validateEnvironment(config: Record<string, unknown>): EnvironmentVariables {
