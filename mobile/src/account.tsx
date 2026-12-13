@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { AppState, Text } from 'react-native';
+import { AppState, StyleSheet, Text, View } from 'react-native';
 import { apiUrl, auth } from './auth';
 import { ApiError, createApi } from './api';
 import { Customer } from './customer';
@@ -14,7 +14,7 @@ import {
   watchPushToken,
 } from './push-installation';
 import { stopMechanicBackgroundLocation } from './mechanic-location';
-import { Button, Field, Heading, Notice, useCopy } from './ui';
+import { Button, Card, Field, Heading, Notice, palette, styles, useCopy } from './ui';
 import type { TranslationKey } from './i18n/translations';
 
 export function Account() {
@@ -235,11 +235,19 @@ export function Account() {
     }
   }
   if (!auth) return <Notice>{c('account.signin_is_not_available_yet_please_try')}</Notice>;
-  if (restoring) return <Text>{c('account.restoring_session')}</Text>;
+  if (restoring)
+    return (
+      <Card>
+        <Text style={styles.mutedText}>{c('account.restoring_session')}</Text>
+      </Card>
+    );
   if (!session)
     return (
-      <>
-        <Heading>{c('account.welcome')}</Heading>
+      <Card style={accountStyles.authCard}>
+        <View style={accountStyles.authIntro}>
+          <Heading>{c('account.welcome')}</Heading>
+          <Text style={styles.subtitle}>{c('home.tagline')}</Text>
+        </View>
         <Field
           label={c('account.email')}
           value={email}
@@ -261,49 +269,88 @@ export function Account() {
             {c(authIssue ?? 'account.signin_failed_check_your_details_and_connection')}
           </Notice>
         )}
-        {sent && <Text>{c('account.check_your_email_to_confirm_your_account')}</Text>}
-        {resetSent && <Text>{c('account.reset_email_sent')}</Text>}
-        <Button
-          title={c('account.sign_in')}
-          disabled={busy || !email.trim() || !password}
-          onPress={() => void signIn(false)}
-        />
-        <Button
-          title={c('account.create_account')}
-          disabled={busy || !email.trim() || password.length < 8}
-          onPress={() => void signIn(true)}
-        />
-        <Button
-          title={c('account.forgot_password')}
-          disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}
-          onPress={() => void resetPassword()}
-        />
-      </>
+        {sent && (
+          <View style={accountStyles.infoBanner}>
+            <Text style={accountStyles.infoBannerText}>
+              {c('account.check_your_email_to_confirm_your_account')}
+            </Text>
+          </View>
+        )}
+        {resetSent && (
+          <View style={accountStyles.infoBanner}>
+            <Text style={accountStyles.infoBannerText}>{c('account.reset_email_sent')}</Text>
+          </View>
+        )}
+        <View style={accountStyles.authActions}>
+          <Button
+            title={c('account.sign_in')}
+            variant="primary"
+            disabled={busy || !email.trim() || !password}
+            onPress={() => void signIn(false)}
+          />
+          <Button
+            title={c('account.create_account')}
+            variant="secondary"
+            disabled={busy || !email.trim() || password.length < 8}
+            onPress={() => void signIn(true)}
+          />
+          <Button
+            title={c('account.forgot_password')}
+            variant="ghost"
+            disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}
+            onPress={() => void resetPassword()}
+          />
+        </View>
+      </Card>
     );
   return (
     <>
-      <Button title={c('account.sign_out')} disabled={pushBusy} onPress={() => void signOut()} />
+      <View style={accountStyles.sessionStrip}>
+        <View style={accountStyles.roleBadge}>
+          <View style={accountStyles.roleDot} />
+          <Text style={accountStyles.roleBadgeText}>
+            {role === 'mechanic' ? c('ui.mechanic_mode') : c('ui.customer_mode')}
+          </Text>
+        </View>
+        <View style={accountStyles.sessionActions}>
+          {verifiedUserId === session.user.id &&
+            (role === 'customer' || role === 'mechanic') &&
+            supportsPush && (
+              <Button
+                title={c(pushEnabled ? 'engagement.disable_push' : 'engagement.enable_push')}
+                variant={pushEnabled ? 'secondary' : 'accent'}
+                size="sm"
+                disabled={pushBusy}
+                onPress={() => void togglePush(session.user.id)}
+              />
+            )}
+          <Button
+            title={c('account.sign_out')}
+            variant="secondary"
+            size="sm"
+            disabled={pushBusy}
+            onPress={() => void signOut()}
+          />
+        </View>
+      </View>
       {error && <Notice>{c('account.please_try_again')}</Notice>}
-      {role === 'loading' && <Text>{c('account.checking_account')}</Text>}
+      {pushError && <Notice>{c('engagement.push_unavailable')}</Notice>}
+      {role === 'loading' && (
+        <Card>
+          <Text style={styles.mutedText}>{c('account.checking_account')}</Text>
+        </Card>
+      )}
       {role === 'denied' && (
         <Notice>{c('account.this_app_currently_supports_customer_accounts')}</Notice>
       )}
       {role === 'error' && (
-        <>
+        <Card>
           <Notice>{c('account.unable_to_load_your_account')}</Notice>
           <Button title={c('account.try_again')} onPress={() => setRetry((value) => value + 1)} />
-        </>
+        </Card>
       )}
       {verifiedUserId === session.user.id && (role === 'customer' || role === 'mechanic') && (
         <JobUpdates key={session.user.id} token={session.access_token}>
-          {supportsPush && (
-            <Button
-              title={c(pushEnabled ? 'engagement.disable_push' : 'engagement.enable_push')}
-              disabled={pushBusy}
-              onPress={() => void togglePush(session.user.id)}
-            />
-          )}
-          {pushError && <Notice>{c('engagement.push_unavailable')}</Notice>}
           {role === 'customer' ? (
             <Customer userId={session.user.id} api={api} expired={() => void signOut()} />
           ) : (
@@ -319,3 +366,72 @@ export function Account() {
     </>
   );
 }
+
+const accountStyles = StyleSheet.create({
+  authCard: {
+    padding: 20,
+    gap: 14,
+  },
+  authIntro: {
+    gap: 4,
+    marginBottom: 4,
+  },
+  authActions: {
+    gap: 10,
+    marginTop: 4,
+  },
+  infoBanner: {
+    backgroundColor: palette.accentSoft,
+    borderWidth: 1,
+    borderColor: palette.accentBorder,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  infoBannerText: {
+    color: palette.primary,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  sessionStrip: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: palette.surface,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: palette.border,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  roleBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: palette.accentSoft,
+    borderWidth: 1,
+    borderColor: palette.accentBorder,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  roleDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: palette.accent,
+  },
+  roleBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: palette.primary,
+  },
+  sessionActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+});

@@ -1,8 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { ApiError, type Job, type createApi } from './api';
 import { useJobUpdate } from './job-updates';
-import { Button, Field, Heading, Notice, styles, useCopy } from './ui';
+import {
+  Button,
+  Card,
+  Field,
+  Heading,
+  Notice,
+  SectionTitle,
+  SelectChip,
+  palette,
+  styles,
+  useCopy,
+} from './ui';
 
 type Api = ReturnType<typeof createApi>;
 type Quote = {
@@ -21,6 +32,9 @@ type Topup = {
 };
 type Entry = { id: string; amount: number; kind: 'commission' | 'refund' | 'topup' };
 type WalletState = { balance: string; reserved: string; entries: Entry[]; topups: Topup[] };
+
+const QUICK_QUOTES = ['300', '500', '750', '850', '1000'] as const;
+const QUICK_TOPUPS = ['200', '500', '1000'] as const;
 
 export function poisha(input: string) {
   const normalized = input
@@ -156,38 +170,62 @@ export function JobPricing({
     }
   }
   return (
-    <View style={styles.card}>
-      <Heading>{c('settlement.pricing')}</Heading>
+    <View style={settlementStyles.panel}>
+      <View style={styles.rowBetween}>
+        <Heading>{c('settlement.pricing')}</Heading>
+        <Button
+          title={c('settlement.refresh_quote')}
+          variant="secondary"
+          size="sm"
+          disabled={busy || loading}
+          onPress={() => {
+            setIssue(null);
+            void reload();
+          }}
+        />
+      </View>
       {data?.accepted && (
-        <>
-          <Text>
+        <View style={settlementStyles.agreedBox}>
+          <Text style={settlementStyles.agreedAmount}>
             {c('settlement.cash')} {taka(data.accepted.amount)}
           </Text>
-          <Text>
+          <Text style={settlementStyles.feeText}>
             {c('settlement.commission')} {taka(data.accepted.fee)}
           </Text>
-        </>
+        </View>
       )}
-      {data && !data.accepted && <Text>{c('settlement.unagreed')}</Text>}
+      {data && !data.accepted && <Text style={styles.mutedText}>{c('settlement.unagreed')}</Text>}
       {active && data?.current && !data.current.accepted_at && (
-        <>
-          <Text>
+        <View style={settlementStyles.proposalBox}>
+          <Text style={settlementStyles.proposalAmount}>
             {c('settlement.proposed')} #{data.current.version} · {taka(data.current.amount)}
           </Text>
-          <Text>
+          <Text style={settlementStyles.feeText}>
             {c('settlement.commission')} {taka(data.current.fee)}
           </Text>
           {role === 'customer' && (
             <Button
               title={c('settlement.accept')}
+              variant="accent"
               disabled={busy || loading}
               onPress={() => void save()}
             />
           )}
-        </>
+        </View>
       )}
       {active && data && role === 'mechanic' && (
-        <>
+        <View style={settlementStyles.proposeForm}>
+          <Text style={styles.fieldLabel}>{c('ui.quick_price_label')}</Text>
+          <View style={styles.chipRow}>
+            {QUICK_QUOTES.map((preset) => (
+              <SelectChip
+                key={preset}
+                title={`৳${preset}`}
+                selected={input === preset}
+                onPress={() => setInput(preset)}
+              />
+            ))}
+          </View>
           <Field
             label={c('settlement.amount')}
             value={input}
@@ -197,10 +235,11 @@ export function JobPricing({
           />
           <Button
             title={c('settlement.propose')}
+            variant="primary"
             disabled={!amount || busy || loading}
             onPress={() => void save()}
           />
-        </>
+        </View>
       )}
       {active && data?.needsTopup && (
         <Notice>{c(role === 'mechanic' ? 'settlement.fund' : 'settlement.wait')}</Notice>
@@ -208,6 +247,7 @@ export function JobPricing({
       {onStart && (
         <Button
           title={c('mechanic.action_start_service')}
+          variant="accent"
           disabled={busy || loading || !data?.current?.accepted_at || data.needsTopup}
           onPress={onStart}
         />
@@ -215,17 +255,10 @@ export function JobPricing({
       {(failed || issue) && (
         <Notice>{c(issue === 'conflict' ? 'settlement.conflict' : 'engagement.error')}</Notice>
       )}
-      <Button
-        title={c('settlement.refresh_quote')}
-        disabled={busy || loading}
-        onPress={() => {
-          setIssue(null);
-          void reload();
-        }}
-      />
     </View>
   );
 }
+
 export function Wallet({ api }: { api: Api }) {
   const c = useCopy();
   const { data, loading, failed, reload } = useSnapshot(api, '/wallet/me', readWallet);
@@ -251,58 +284,174 @@ export function Wallet({ api }: { api: Api }) {
     }
   }
   return (
-    <View style={styles.card}>
-      <Heading>{c('settlement.wallet')}</Heading>
+    <>
+      <SectionTitle
+        title={c('settlement.wallet')}
+        right={
+          <Button
+            title={c('settlement.refresh_wallet')}
+            variant="secondary"
+            size="sm"
+            disabled={loading || busy}
+            onPress={() => void reload()}
+          />
+        }
+      />
       {data && (
         <>
-          <Text>
-            {c('settlement.balance')} {taka(data.balance)}
-          </Text>
-          <Text>
-            {c('settlement.reserved')} {taka(data.reserved)}
-          </Text>
-          <Field
-            label={c('settlement.amount')}
-            value={input}
-            onChangeText={setInput}
-            keyboardType="decimal-pad"
-            editable={!busy}
-          />
-          <Field
-            label={c('settlement.reference')}
-            value={reference}
-            onChangeText={setReference}
-            autoCapitalize="characters"
-            editable={!busy}
-            maxLength={40}
-          />
-          <Button
-            title={c('settlement.submit')}
-            disabled={!validReference || !amount || busy || loading}
-            onPress={() => void submit()}
-          />
-          {data.topups.map((t) => (
-            <Text key={t.id}>
-              {t.reference} · {taka(t.amount)} · {c(`settlement.${t.status}`)}
+          <Card style={settlementStyles.walletHero}>
+            <Text style={settlementStyles.walletHeroBalance}>
+              {c('settlement.balance')} {taka(data.balance)}
             </Text>
-          ))}
-          {data.entries.length > 0 && <Heading>{c('settlement.history')}</Heading>}
-          {data.entries.map((e) => (
-            <Text key={e.id}>
-              {c(e.kind === 'commission' ? 'settlement.commission_debit' : `settlement.${e.kind}`)}{' '}
-              · {taka(e.amount)}
-            </Text>
-          ))}
+            <View style={settlementStyles.walletReservedPill}>
+              <Text style={settlementStyles.walletReservedText}>
+                {c('settlement.reserved')} {taka(data.reserved)}
+              </Text>
+            </View>
+          </Card>
+
+          <Card>
+            <View style={styles.chipRow}>
+              {QUICK_TOPUPS.map((preset) => (
+                <SelectChip
+                  key={preset}
+                  title={`৳${preset}`}
+                  selected={input === preset}
+                  onPress={() => setInput(preset)}
+                />
+              ))}
+            </View>
+            <Field
+              label={c('settlement.amount')}
+              value={input}
+              onChangeText={setInput}
+              keyboardType="decimal-pad"
+              editable={!busy}
+            />
+            <Field
+              label={c('settlement.reference')}
+              value={reference}
+              onChangeText={setReference}
+              autoCapitalize="characters"
+              editable={!busy}
+              maxLength={40}
+            />
+            <Button
+              title={c('settlement.submit')}
+              variant="accent"
+              disabled={!validReference || !amount || busy || loading}
+              onPress={() => void submit()}
+            />
+          </Card>
+
+          {data.topups.length > 0 && (
+            <Card>
+              {data.topups.map((t) => (
+                <View key={t.id} style={settlementStyles.ledgerRow}>
+                  <Text style={styles.bodyText}>
+                    {t.reference} · {taka(t.amount)} · {c(`settlement.${t.status}`)}
+                  </Text>
+                </View>
+              ))}
+            </Card>
+          )}
+
+          {data.entries.length > 0 && (
+            <Card>
+              <Heading>{c('settlement.history')}</Heading>
+              {data.entries.map((e) => (
+                <View key={e.id} style={settlementStyles.ledgerRow}>
+                  <Text style={styles.bodyText}>
+                    {c(
+                      e.kind === 'commission'
+                        ? 'settlement.commission_debit'
+                        : `settlement.${e.kind}`,
+                    )}{' '}
+                    · {taka(e.amount)}
+                  </Text>
+                </View>
+              ))}
+            </Card>
+          )}
         </>
       )}
       {(failed || issue) && (
         <Notice>{c(issue === 'duplicate' ? 'settlement.duplicate' : 'engagement.error')}</Notice>
       )}
-      <Button
-        title={c('settlement.refresh_wallet')}
-        disabled={loading || busy}
-        onPress={() => void reload()}
-      />
-    </View>
+    </>
   );
 }
+
+const settlementStyles = StyleSheet.create({
+  panel: {
+    backgroundColor: palette.surfaceMuted,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 16,
+    padding: 14,
+    gap: 12,
+  },
+  agreedBox: {
+    backgroundColor: palette.accentSoft,
+    borderWidth: 1,
+    borderColor: palette.accentBorder,
+    borderRadius: 12,
+    padding: 12,
+    gap: 4,
+  },
+  agreedAmount: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: palette.primary,
+  },
+  proposalBox: {
+    backgroundColor: palette.surface,
+    borderWidth: 1.5,
+    borderColor: palette.accent,
+    borderRadius: 14,
+    padding: 12,
+    gap: 8,
+  },
+  proposalAmount: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: palette.text,
+  },
+  feeText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: palette.textMuted,
+  },
+  proposeForm: {
+    gap: 10,
+  },
+  walletHero: {
+    backgroundColor: palette.primary,
+    borderColor: palette.primary,
+    padding: 20,
+    gap: 10,
+  },
+  walletHeroBalance: {
+    color: '#FFFFFF',
+    fontSize: 24,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  walletReservedPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  walletReservedText: {
+    color: '#ECFDF5',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  ledgerRow: {
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: palette.border,
+  },
+});

@@ -1,19 +1,68 @@
-import type { PropsWithChildren } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-import type { TextInputProps } from 'react-native';
+import type { PropsWithChildren, ReactNode } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type StyleProp,
+  type TextInputProps,
+  type ViewStyle,
+} from 'react-native';
+import type { RequestStatus } from './api';
 import { useAppLocale } from './i18n/app-locale';
+
+export const palette = {
+  bg: '#F4F6F8',
+  surface: '#FFFFFF',
+  surfaceMuted: '#F8FAFC',
+  primary: '#0F5C47',
+  primaryPressed: '#0B4636',
+  accent: '#10B981',
+  accentPressed: '#059669',
+  accentSoft: '#E8F8F2',
+  accentBorder: '#A7F3D0',
+  danger: '#E5482B',
+  dangerSoft: '#FEF2F2',
+  dangerBorder: '#FECACA',
+  dangerText: '#B91C1C',
+  warning: '#F59E0B',
+  warningSoft: '#FFFBEB',
+  warningBorder: '#FCD34D',
+  warningText: '#92400E',
+  infoSoft: '#EFF6FF',
+  infoBorder: '#BFDBFE',
+  infoText: '#1D4ED8',
+  blue: '#1A73E8',
+  text: '#111827',
+  textSecondary: '#374151',
+  textMuted: '#6B7280',
+  border: '#E5E7EB',
+  borderStrong: '#D1D5DB',
+} as const;
 
 export function useCopy() {
   return useAppLocale().t;
 }
+
+export type ButtonVariant =
+  'primary' | 'accent' | 'secondary' | 'danger' | 'dangerOutline' | 'ghost';
+
 export function Button({
   title,
   onPress,
   disabled = false,
+  variant = 'primary',
+  size = 'md',
+  style,
 }: {
   title: string;
   onPress: () => void;
   disabled?: boolean;
+  variant?: ButtonVariant;
+  size?: 'md' | 'sm';
+  style?: StyleProp<ViewStyle>;
 }) {
   return (
     <Pressable
@@ -21,27 +70,115 @@ export function Button({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={[styles.button, disabled && { opacity: 0.5 }]}
+      style={({ pressed }) => [
+        styles.buttonBase,
+        size === 'sm' && styles.buttonSm,
+        variant === 'primary' && styles.buttonPrimary,
+        variant === 'accent' && styles.buttonAccent,
+        variant === 'secondary' && styles.buttonSecondary,
+        variant === 'danger' && styles.buttonDanger,
+        variant === 'dangerOutline' && styles.buttonDangerOutline,
+        variant === 'ghost' && styles.buttonGhost,
+        pressed && !disabled && styles.buttonPressed,
+        disabled && styles.buttonDisabled,
+        style,
+      ]}
     >
-      <Text style={styles.buttonText}>{title}</Text>
+      <Text
+        style={[
+          styles.buttonTextBase,
+          size === 'sm' && styles.buttonTextSm,
+          variant === 'secondary' && styles.buttonTextDark,
+          variant === 'dangerOutline' && styles.buttonTextDanger,
+          variant === 'ghost' && styles.buttonTextGhost,
+        ]}
+      >
+        {title}
+      </Text>
     </Pressable>
   );
 }
+
+export function TabPill({
+  title,
+  active,
+  badgeCount,
+  onPress,
+}: {
+  title: string;
+  active: boolean;
+  badgeCount?: number;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected: active }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.tabPill,
+        active ? styles.tabPillActive : styles.tabPillInactive,
+        pressed && styles.buttonPressed,
+      ]}
+    >
+      <Text style={[styles.tabPillText, active && styles.tabPillTextActive]}>
+        {badgeCount && badgeCount > 0 ? `${title} (${badgeCount})` : title}
+      </Text>
+    </Pressable>
+  );
+}
+
+export function SelectChip({
+  title,
+  selected,
+  onPress,
+}: {
+  title: string;
+  selected: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.chip,
+        selected ? styles.chipSelected : styles.chipDefault,
+        pressed && styles.buttonPressed,
+      ]}
+    >
+      <Text style={[styles.chipText, selected && styles.chipTextSelected]}>{title}</Text>
+    </Pressable>
+  );
+}
+
 export function Field({ label, ...props }: TextInputProps & { label: string }) {
   return (
     <View style={styles.field}>
-      <Text>{label}</Text>
-      <TextInput accessibilityLabel={label} style={styles.input} {...props} />
+      <Text style={styles.fieldLabel}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        placeholderTextColor={palette.textMuted}
+        style={[styles.input, props.multiline && styles.inputMultiline]}
+        {...props}
+      />
     </View>
   );
 }
+
 export function Screen({ children }: PropsWithChildren) {
   return (
-    <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen}>
+    <ScrollView
+      style={styles.screenRoot}
+      keyboardShouldPersistTaps="handled"
+      contentContainerStyle={styles.screen}
+    >
       {children}
     </ScrollView>
   );
 }
+
 export function Heading({ children }: PropsWithChildren) {
   return (
     <Text accessibilityRole="header" style={styles.heading}>
@@ -49,34 +186,396 @@ export function Heading({ children }: PropsWithChildren) {
     </Text>
   );
 }
-export function Notice({ children }: PropsWithChildren) {
+
+export function SectionTitle({
+  title,
+  subtitle,
+  right,
+}: {
+  title: string;
+  subtitle?: string;
+  right?: ReactNode;
+}) {
   return (
-    <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.notice}>
-      {children}
-    </Text>
+    <View style={styles.sectionHeader}>
+      <View style={styles.sectionTitleWrap}>
+        <Text accessibilityRole="header" style={styles.heading}>
+          {title}
+        </Text>
+        {subtitle && <Text style={styles.subtitle}>{subtitle}</Text>}
+      </View>
+      {right}
+    </View>
   );
 }
+
+export function Card({ children, style }: PropsWithChildren<{ style?: StyleProp<ViewStyle> }>) {
+  return <View style={[styles.card, style]}>{children}</View>;
+}
+
+export function Notice({ children }: PropsWithChildren) {
+  return (
+    <View style={styles.noticeBox}>
+      <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.notice}>
+        {children}
+      </Text>
+    </View>
+  );
+}
+
+const STATUS_STYLE: Record<RequestStatus, { bg: string; border: string; text: string }> = {
+  open: { bg: palette.warningSoft, border: palette.warningBorder, text: palette.warningText },
+  assigned: { bg: palette.infoSoft, border: palette.infoBorder, text: palette.infoText },
+  en_route: { bg: palette.accentSoft, border: palette.accentBorder, text: palette.primary },
+  arrived: { bg: '#EEF2FF', border: '#C7D2FE', text: '#3730A3' },
+  in_progress: { bg: palette.accentSoft, border: palette.accent, text: palette.primary },
+  completed: { bg: palette.accentSoft, border: palette.accentBorder, text: palette.primary },
+  paid: { bg: '#DCFCE7', border: '#86EFAC', text: '#166534' },
+  cancelled: { bg: palette.dangerSoft, border: palette.dangerBorder, text: palette.dangerText },
+};
+
+export function StatusBadge({ status, label }: { status: RequestStatus; label: string }) {
+  const tone = STATUS_STYLE[status] ?? STATUS_STYLE.open;
+  return (
+    <View style={[styles.statusBadge, { backgroundColor: tone.bg, borderColor: tone.border }]}>
+      <View style={[styles.statusDot, { backgroundColor: tone.text }]} />
+      <Text style={[styles.statusBadgeText, { color: tone.text }]}>{label}</Text>
+    </View>
+  );
+}
+
+const STEP_ORDER: RequestStatus[] = ['assigned', 'en_route', 'arrived', 'in_progress', 'completed'];
+
+export function JobProgressStepper({
+  status,
+  labels,
+}: {
+  status: RequestStatus;
+  labels: [string, string, string, string, string];
+}) {
+  const activeIndex = status === 'paid' ? STEP_ORDER.length : STEP_ORDER.indexOf(status);
+  if (activeIndex < 0) return null;
+  return (
+    <View style={styles.stepperWrap}>
+      <View style={styles.stepperTrack}>
+        {STEP_ORDER.map((step, index) => {
+          const done = index <= activeIndex;
+          return (
+            <View key={step} style={styles.stepperItem}>
+              <View style={styles.stepperDotRow}>
+                {index > 0 && (
+                  <View
+                    style={[styles.stepperLine, index <= activeIndex && styles.stepperLineActive]}
+                  />
+                )}
+                <View style={[styles.stepperDot, done && styles.stepperDotActive]} />
+                {index < STEP_ORDER.length - 1 && (
+                  <View
+                    style={[styles.stepperLine, index < activeIndex && styles.stepperLineActive]}
+                  />
+                )}
+              </View>
+              <Text
+                numberOfLines={1}
+                style={[styles.stepperLabel, done && styles.stepperLabelActive]}
+              >
+                {labels[index]}
+              </Text>
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
 export const styles = StyleSheet.create({
+  screenRoot: {
+    flex: 1,
+    backgroundColor: palette.bg,
+  },
   screen: {
-    padding: 24,
-    paddingTop: 56,
-    gap: 16,
+    paddingHorizontal: 16,
+    paddingTop: 48,
+    paddingBottom: 40,
+    gap: 14,
     maxWidth: 640,
     width: '100%',
     alignSelf: 'center',
   },
-  heading: { fontSize: 24, fontWeight: '700', color: '#123b32' },
-  button: { backgroundColor: '#17624e', padding: 14, minHeight: 48, borderRadius: 8 },
-  buttonText: { color: '#fff', fontSize: 16, fontWeight: '600', textAlign: 'center' },
-  input: {
-    borderWidth: 1,
-    borderColor: '#74857e',
-    borderRadius: 8,
-    padding: 12,
-    minHeight: 48,
-    color: '#172c25',
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
   },
-  field: { gap: 8 },
-  notice: { color: '#87341e', fontSize: 16 },
-  card: { padding: 16, gap: 12, borderWidth: 1, borderColor: '#c6d3cc', borderRadius: 8 },
+  sectionTitleWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  heading: {
+    fontSize: 20,
+    fontWeight: '800',
+    color: palette.text,
+    letterSpacing: -0.3,
+  },
+  subtitle: {
+    fontSize: 13,
+    color: palette.textMuted,
+    lineHeight: 18,
+  },
+  buttonBase: {
+    paddingVertical: 13,
+    paddingHorizontal: 16,
+    minHeight: 46,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  buttonSm: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    minHeight: 36,
+    borderRadius: 10,
+  },
+  buttonPrimary: {
+    backgroundColor: palette.primary,
+  },
+  buttonAccent: {
+    backgroundColor: palette.accent,
+  },
+  buttonSecondary: {
+    backgroundColor: palette.surface,
+    borderWidth: 1,
+    borderColor: palette.borderStrong,
+  },
+  buttonDanger: {
+    backgroundColor: palette.danger,
+  },
+  buttonDangerOutline: {
+    backgroundColor: palette.dangerSoft,
+    borderWidth: 1,
+    borderColor: palette.dangerBorder,
+  },
+  buttonGhost: {
+    backgroundColor: 'transparent',
+    minHeight: 38,
+    paddingVertical: 8,
+  },
+  buttonPressed: {
+    opacity: 0.85,
+  },
+  buttonDisabled: {
+    opacity: 0.45,
+  },
+  buttonTextBase: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  buttonTextSm: {
+    fontSize: 13,
+  },
+  buttonTextDark: {
+    color: palette.text,
+  },
+  buttonTextDanger: {
+    color: palette.dangerText,
+  },
+  buttonTextGhost: {
+    color: palette.primary,
+  },
+  tabRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  tabPill: {
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  tabPillActive: {
+    backgroundColor: palette.primary,
+    borderColor: palette.primary,
+  },
+  tabPillInactive: {
+    backgroundColor: palette.surface,
+    borderColor: palette.border,
+  },
+  tabPillText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: palette.textSecondary,
+  },
+  tabPillTextActive: {
+    color: '#FFFFFF',
+  },
+  chipRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  chip: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1.5,
+  },
+  chipDefault: {
+    backgroundColor: palette.surfaceMuted,
+    borderColor: palette.border,
+  },
+  chipSelected: {
+    backgroundColor: palette.accentSoft,
+    borderColor: palette.accent,
+  },
+  chipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: palette.textSecondary,
+  },
+  chipTextSelected: {
+    color: palette.primary,
+    fontWeight: '700',
+  },
+  field: {
+    gap: 6,
+  },
+  fieldLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: palette.textSecondary,
+  },
+  input: {
+    backgroundColor: palette.surfaceMuted,
+    borderWidth: 1,
+    borderColor: palette.borderStrong,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    minHeight: 46,
+    fontSize: 15,
+    color: palette.text,
+  },
+  inputMultiline: {
+    minHeight: 84,
+    textAlignVertical: 'top',
+  },
+  noticeBox: {
+    backgroundColor: palette.dangerSoft,
+    borderWidth: 1,
+    borderColor: palette.dangerBorder,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+  },
+  notice: {
+    color: palette.dangerText,
+    fontSize: 14,
+    fontWeight: '600',
+    lineHeight: 20,
+  },
+  card: {
+    backgroundColor: palette.surface,
+    padding: 16,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 20,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.05,
+    shadowRadius: 12,
+    elevation: 2,
+  },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  mutedText: {
+    fontSize: 13,
+    color: palette.textMuted,
+    lineHeight: 18,
+  },
+  bodyText: {
+    fontSize: 14,
+    color: palette.textSecondary,
+    lineHeight: 20,
+  },
+  cardTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: palette.text,
+  },
+  statusBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    alignSelf: 'flex-start',
+  },
+  statusDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  statusBadgeText: {
+    fontSize: 12,
+    fontWeight: '700',
+    textTransform: 'capitalize',
+  },
+  stepperWrap: {
+    paddingVertical: 6,
+  },
+  stepperTrack: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+  },
+  stepperItem: {
+    flex: 1,
+    alignItems: 'center',
+    gap: 4,
+  },
+  stepperDotRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: '100%',
+    justifyContent: 'center',
+  },
+  stepperDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: palette.borderStrong,
+  },
+  stepperDotActive: {
+    backgroundColor: palette.accent,
+  },
+  stepperLine: {
+    flex: 1,
+    height: 2,
+    backgroundColor: palette.border,
+  },
+  stepperLineActive: {
+    backgroundColor: palette.accent,
+  },
+  stepperLabel: {
+    fontSize: 10,
+    fontWeight: '600',
+    color: palette.textMuted,
+    textAlign: 'center',
+  },
+  stepperLabelActive: {
+    color: palette.primary,
+    fontWeight: '700',
+  },
 });

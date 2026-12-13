@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import type { Repository } from 'typeorm';
 
+import type { JobOutbox } from '../job-engagement/job-outbox.service';
 import type { MechanicProfile } from '../mechanics/mechanic-profile.entity';
 import type { Vehicle } from '../vehicles/vehicle.entity';
 import { VehicleType } from '../vehicles/vehicle-type.enum';
@@ -293,5 +294,50 @@ describe('ServiceRequestsService', () => {
       expect.stringContaining('AND "status" = \'completed\''),
       [requestId, customerId],
     );
+  });
+
+  it('notifies online mechanics when a customer creates a new open request and exposes live mechanic coords on active jobs', async () => {
+    const requestsRepository = setupServiceRequestsRepository();
+    const vehiclesRepository = setupVehiclesRepository();
+    const mechanicsRepository = setupMechanicsRepository();
+    const notifyOnlineMechanicsOfNewCall = jest.fn(async () => undefined);
+    vehiclesRepository.findOneBy.mockResolvedValue(vehicle);
+    requestsRepository.create.mockReturnValue(request);
+    requestsRepository.save.mockResolvedValue(request);
+    requestsRepository.query.mockResolvedValue([
+      serviceRequestRow({
+        status: ServiceRequestStatus.EN_ROUTE,
+        mechanic_latitude: '23.7511',
+        mechanic_longitude: '90.3766',
+        mechanic_location_updated_at: '2026-11-20T00:05:00.000Z',
+      }),
+    ]);
+    const service = new ServiceRequestsService(
+      requestsRepository as unknown as Repository<ServiceRequest>,
+      vehiclesRepository as unknown as Repository<Vehicle>,
+      mechanicsRepository as unknown as Repository<MechanicProfile>,
+      { notifyOnlineMechanicsOfNewCall } as unknown as JobOutbox,
+    );
+
+    const created = await service.create(customerId, {
+      vehicleId,
+      serviceType: 'flat_tire',
+      description: 'Rear-left tire is flat.',
+      latitude: 23.7525,
+      longitude: 90.3742,
+    });
+
+    expect(notifyOnlineMechanicsOfNewCall).toHaveBeenCalledWith(requestId, {
+      serviceType: 'flat_tire',
+      vehicleLabel: 'Family car',
+      vehicleType: VehicleType.CAR,
+    });
+    expect(created.mechanic).toEqual({
+      id: mechanicId,
+      displayName: 'Rahim Auto Care',
+      latitude: 23.7511,
+      longitude: 90.3766,
+      locationUpdatedAt: '2026-11-20T00:05:00.000Z',
+    });
   });
 });

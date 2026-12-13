@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import type { NotificationResponse } from 'expo-notifications';
 import type { createApi } from './api';
+import { ensureNotificationChannels } from './alert-sound';
 
 type Api = ReturnType<typeof createApi>;
 const storageKey = 'mistri.push-installation';
@@ -25,12 +26,7 @@ export function enablePush(api: Api, userId: string) {
     if (typeof projectId !== 'string') return false;
 
     const notifications = await import('expo-notifications');
-    if (Platform.OS === 'android') {
-      await notifications.setNotificationChannelAsync('job-updates', {
-        name: 'Mistri job updates',
-        importance: notifications.AndroidImportance.DEFAULT,
-      });
-    }
+    await ensureNotificationChannels();
     const existing = await notifications.getPermissionsAsync();
     const permission = existing.granted ? existing : await notifications.requestPermissionsAsync();
     if (!permission.granted) return false;
@@ -49,6 +45,7 @@ export function enablePush(api: Api, userId: string) {
 }
 
 export async function refreshPush(api: Api, userId: string) {
+  await ensureNotificationChannels();
   const token = await storedToken(userId);
   if (!token) return false;
   const notifications = await import('expo-notifications');

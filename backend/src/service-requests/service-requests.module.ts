@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { AuthModule } from '../auth/auth.module';
+import { EngagementModule } from '../job-engagement/engagement.module';
 import { MechanicProfile } from '../mechanics/mechanic-profile.entity';
 import { UsersModule } from '../users/users.module';
 import { Vehicle } from '../vehicles/vehicle.entity';
@@ -13,6 +14,7 @@ import { ServiceRequestsService } from './service-requests.service';
   imports: [
     TypeOrmModule.forFeature([ServiceRequest, Vehicle, MechanicProfile]),
     AuthModule,
+    EngagementModule,
     UsersModule,
   ],
   controllers: [ServiceRequestsController],

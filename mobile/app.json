@@ -17,6 +17,7 @@
     },
     "android": {
       "package": "com.aiuohall.mistri",
+      "permissions": ["android.permission.VIBRATE"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#163c32"
@@ -37,7 +38,8 @@
       [
         "expo-notifications",
         {
-          "color": "#163c32"
+          "color": "#163c32",
+          "sounds": ["./assets/sounds/new_job_alert.wav"]
         }
       ],
       [

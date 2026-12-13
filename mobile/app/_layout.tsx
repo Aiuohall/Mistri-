@@ -1,7 +1,9 @@
+import { useEffect } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
+import { ensureNotificationChannels } from '../src/alert-sound';
 import { AppLocaleProvider } from '../src/i18n/app-locale';
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -17,6 +19,10 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 }
 
 export default function RootLayout() {
+  useEffect(() => {
+    void ensureNotificationChannels();
+  }, []);
+
   return (
     <AppLocaleProvider>
       <StatusBar style="dark" />
@@ -31,26 +37,26 @@ const boundaryStyles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
     gap: 12,
-    backgroundColor: '#f6f7f3',
+    backgroundColor: '#F4F6F8',
   },
   title: {
     fontSize: 20,
-    fontWeight: '700',
-    color: '#163c32',
+    fontWeight: '800',
+    color: '#111827',
   },
   message: {
     fontSize: 14,
-    color: '#5a2b1d',
+    color: '#B91C1C',
   },
   button: {
-    backgroundColor: '#17624e',
+    backgroundColor: '#0F5C47',
     padding: 14,
-    borderRadius: 8,
+    borderRadius: 14,
     alignItems: 'center',
   },
   buttonText: {
-    color: '#ffffff',
+    color: '#FFFFFF',
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });

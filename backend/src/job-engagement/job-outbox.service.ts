@@ -24,6 +24,8 @@ interface Delivery {
   attempts: number;
   receipt_id: string | null;
   generation: Date;
+  request_status?: string;
+  is_mechanic_recipient?: boolean;
 }
 interface ExpoResult {
   status?: 'ok' | 'error';
@@ -107,7 +109,8 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
   private async dispatchPush() {
     const deliveries = await this.db.query<Delivery[]>(`
       WITH claim AS (
-        SELECT p.id FROM job_push_deliveries p
+        SELECT p.id, r.status AS request_status, (r.mechanic_id = p.recipient_id) AS is_mechanic_recipient
+        FROM job_push_deliveries p
         JOIN push_installations i ON i.token = p.token AND i.user_id = p.recipient_id
           AND i.updated_at = p.generation
         JOIN service_requests r ON r.id = p.request_id
@@ -118,13 +121,71 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
         ORDER BY p.due_at, p.id LIMIT 10 FOR UPDATE OF p SKIP LOCKED
       ), leased AS (
         UPDATE job_push_deliveries p SET due_at = now() + interval '3 minutes', attempts = attempts + 1
-        FROM claim WHERE claim.id = p.id RETURNING p.*
+        FROM claim WHERE claim.id = p.id
+        RETURNING p.*, claim.request_status, claim.is_mechanic_recipient
       ) SELECT * FROM leased
     `);
     await Promise.all(deliveries.map((delivery) => this.deliver(delivery)));
     await this.db.query(
       "DELETE FROM job_push_deliveries WHERE created_at <= now() - interval '1 day'",
     );
+  }
+
+  async notifyOnlineMechanicsOfNewCall(
+    requestId: string,
+    summary: { serviceType: string; vehicleLabel: string; vehicleType: string },
+  ): Promise<void> {
+    const onlineMechanics = await this.db.query<Array<{ user_id: string }>>(
+      `SELECT user_id FROM mechanics WHERE is_online = true`,
+    );
+    if (!onlineMechanics.length) return;
+    const mechanicIds = onlineMechanics.map((row) => row.user_id);
+    this.gateway.notifyAvailableJob(mechanicIds, {
+      jobId: requestId,
+      serviceType: summary.serviceType,
+      vehicleLabel: summary.vehicleLabel,
+      vehicleType: summary.vehicleType,
+    });
+
+    const installations = await this.db.query<Array<{ token: string }>>(
+      `
+      SELECT DISTINCT pi.token
+      FROM push_installations pi
+      JOIN mechanics m ON m.user_id = pi.user_id
+      WHERE m.is_online = true
+        AND pi.last_seen_at > now() - interval '7 days'
+    `,
+    );
+    if (!installations.length) return;
+
+    const accessToken = process.env.EXPO_PUSH_ACCESS_TOKEN;
+    const messages = installations.map(({ token }) => ({
+      to: token,
+      title: 'Mistri — New Roadside Call',
+      body: `${summary.vehicleLabel} · ${summary.serviceType} / নতুন কাজের কল এসেছে`,
+      sound: 'default',
+      priority: 'high',
+      channelId: 'job-calls',
+      ttl: 1800,
+      data: { jobId: requestId, kind: 'available' },
+    }));
+
+    for (let i = 0; i < messages.length; i += 100) {
+      const batch = messages.slice(i, i + 100);
+      try {
+        await fetch('https://exp.host/--/api/v2/push/send', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            ...(accessToken ? { Authorization: 'Bearer ' + accessToken } : {}),
+          },
+          signal: AbortSignal.timeout(10_000),
+          body: JSON.stringify(batch),
+        });
+      } catch {
+        this.logger.warn('Could not deliver new-call push batch to online mechanics.');
+      }
+    }
   }
 
   private async deliver(delivery: Delivery) {
@@ -166,6 +227,8 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
   private async sendOrReadReceipt(delivery: Delivery): Promise<ExpoResult | undefined> {
     const receipt = delivery.receipt_id;
     const accessToken = process.env.EXPO_PUSH_ACCESS_TOKEN;
+    const isMechanicAssignment =
+      delivery.is_mechanic_recipient === true && delivery.request_status === 'assigned';
     const response = await fetch(
       'https://exp.host/--/api/v2/push/' + (receipt ? 'getReceipts' : 'send'),
       {
@@ -181,11 +244,18 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
             : [
                 {
                   to: delivery.token,
-                  title: 'Mistri',
-                  body: 'You have a job update. / আপনার কাজের নতুন খবর আছে।',
-                  channelId: 'job-updates',
+                  title: isMechanicAssignment ? 'Mistri — New Job Assigned' : 'Mistri',
+                  body: isMechanicAssignment
+                    ? 'A new roadside job has been assigned to you. / আপনার জন্য নতুন একটি কাজ নির্ধারিত হয়েছে।'
+                    : 'You have a job update. / আপনার কাজের নতুন খবর আছে।',
+                  sound: 'default',
+                  priority: 'high',
+                  channelId: isMechanicAssignment ? 'job-calls' : 'job-updates-v2',
                   ttl: 3600,
-                  data: { jobId: delivery.request_id },
+                  data: {
+                    jobId: delivery.request_id,
+                    ...(isMechanicAssignment ? { kind: 'assigned' } : {}),
+                  },
                 },
               ],
         ),

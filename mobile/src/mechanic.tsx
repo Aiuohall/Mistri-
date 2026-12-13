@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { playIncomingJobAlert } from './alert-sound';
 import {
   ApiError,
   formatJobTimestamp,
@@ -17,17 +18,31 @@ import type {
   RequestStatus,
   createApi,
 } from './api';
+import { useLiveLocation } from './live-location';
+import { distanceMetersBetween } from './map/google-maps';
 import { MapProvider } from './map/map-provider';
 import { JobConversation } from './job-engagement';
 import { JobPricing, Wallet } from './settlement';
-import { useJobUpdate } from './job-updates';
+import { useAvailableJobAlert, useEmitMechanicLocation, useJobUpdate } from './job-updates';
 import {
   isMechanicBackgroundLocationRunning,
   publishCurrentMechanicLocation,
   startMechanicBackgroundLocation,
   stopMechanicBackgroundLocation,
 } from './mechanic-location';
-import { Button, Field, Heading, Notice, styles, useCopy } from './ui';
+import {
+  Button,
+  Card,
+  Field,
+  JobProgressStepper,
+  Notice,
+  SectionTitle,
+  StatusBadge,
+  TabPill,
+  palette,
+  styles,
+  useCopy,
+} from './ui';
 
 const NEXT_ACTION_BY_STATUS: Partial<Record<RequestStatus, MechanicAction>> = {
   assigned: 'start_travel',
@@ -78,6 +93,29 @@ export function Mechanic({
   const [bgRunning, setBgRunning] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; action: MechanicAction } | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [incomingAlert, setIncomingAlert] = useState<{
+    kind: 'available' | 'assigned';
+    jobId: string;
+    summary?: string;
+  } | null>(null);
+
+  const knownAvailableIdsRef = useRef<Set<string> | null>(null);
+  const knownAssignedIdsRef = useRef<Set<string> | null>(null);
+  const lastLocationSyncRef = useRef<{ at: number; latitude: number; longitude: number } | null>(
+    null,
+  );
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+  const profileOnlineRef = useRef(false);
+  profileOnlineRef.current = Boolean(profile?.isOnline);
+  const emitMechanicLocation = useEmitMechanicLocation();
+  const { coordinate: livePosition } = useLiveLocation(Boolean(profile?.isOnline));
+
+  const formatDistanceLabel = (meters: number) =>
+    meters >= 1000
+      ? `${(meters / 1000).toFixed(1)} ${c('customer.distance_km')}`
+      : `${meters} ${c('customer.distance_meters')}`;
 
   const handleError = (e: unknown) => {
     if (e instanceof ApiError && e.status === 401) expired();
@@ -121,8 +159,20 @@ export function Mechanic({
       api('/service-requests/assigned/me'),
       isMechanicBackgroundLocationRunning(),
     ]);
-    setAvailableJobs(readList(avail, isAvailableJob));
-    setAssignedJobs(readList(assigned, isJob));
+    const nextAvailable = readList(avail, isAvailableJob);
+    const nextAssigned = readList(assigned, isJob);
+    if (knownAvailableIdsRef.current === null) {
+      knownAvailableIdsRef.current = new Set(nextAvailable.map((job) => job.id));
+    } else {
+      for (const job of nextAvailable) knownAvailableIdsRef.current.add(job.id);
+    }
+    if (knownAssignedIdsRef.current === null) {
+      knownAssignedIdsRef.current = new Set(nextAssigned.map((job) => job.id));
+    } else {
+      for (const job of nextAssigned) knownAssignedIdsRef.current.add(job.id);
+    }
+    setAvailableJobs(nextAvailable);
+    setAssignedJobs(nextAssigned);
     setBgRunning(tracking);
   };
 
@@ -146,13 +196,63 @@ export function Mechanic({
     },
     [api],
   );
-  useJobUpdate(({ jobId, open }) => {
+  useAvailableJobAlert((alert) => {
+    if (!profileOnlineRef.current) return;
+    const seen = knownAvailableIdsRef.current ?? new Set<string>();
+    const isNew = !seen.has(alert.jobId);
+    seen.add(alert.jobId);
+    knownAvailableIdsRef.current = seen;
+    const summary = [alert.vehicleLabel, alert.serviceType].filter(Boolean).join(' · ');
+    if (isNew) {
+      setIncomingAlert({ kind: 'available', jobId: alert.jobId, summary: summary || undefined });
+      if (soundEnabledRef.current) {
+        void playIncomingJobAlert({
+          title: c('mechanic.new_call_alert_title'),
+          body: summary || c('mechanic.available_jobs'),
+          jobId: alert.jobId,
+        });
+      }
+    }
+    void api('/service-requests/available')
+      .then((result) => {
+        setAvailableJobs(readList(result, isAvailableJob));
+      })
+      .catch(() => undefined);
+  });
+
+  useJobUpdate(({ jobId, open, kind }) => {
     const current = ++updateAttempt.current;
     void api('/service-requests/assigned/me')
       .then((result) => {
         if (current !== updateAttempt.current) return;
         const updated = readList(result, isJob);
+        const knownAssigned = knownAssignedIdsRef.current;
+        const newlyAssigned = knownAssigned
+          ? updated.find((job) => job.status === 'assigned' && !knownAssigned.has(job.id))
+          : undefined;
+        if (knownAssigned) {
+          for (const job of updated) knownAssigned.add(job.id);
+        } else {
+          knownAssignedIdsRef.current = new Set(updated.map((job) => job.id));
+        }
         setAssignedJobs(updated);
+        if (newlyAssigned || (kind === 'assigned' && jobId)) {
+          const targetJob = newlyAssigned ?? updated.find((job) => job.id === jobId);
+          const alertJobId = targetJob?.id ?? jobId ?? '';
+          const summary = targetJob
+            ? `${targetJob.vehicle.label} · ${targetJob.serviceType}`
+            : undefined;
+          if (alertJobId) {
+            setIncomingAlert({ kind: 'assigned', jobId: alertJobId, summary });
+          }
+          if (soundEnabledRef.current) {
+            void playIncomingJobAlert({
+              title: c('mechanic.new_call_assigned_title'),
+              body: summary || c('mechanic.assigned_jobs'),
+              jobId: alertJobId || undefined,
+            });
+          }
+        }
         if (open && jobId && updated.some((job) => job.id === jobId)) {
           setTab('assigned');
           setDetail(jobId);
@@ -161,6 +261,36 @@ export function Mechanic({
       })
       .catch(() => undefined);
   });
+
+  useEffect(() => {
+    if (!profile?.isOnline || !livePosition) return;
+    const activeAssigned = assignedJobs.filter((job) =>
+      ['assigned', 'en_route', 'arrived', 'in_progress'].includes(job.status),
+    );
+    for (const activeJob of activeAssigned) {
+      emitMechanicLocation(activeJob.id, livePosition.latitude, livePosition.longitude);
+    }
+
+    const now = Date.now();
+    const last = lastLocationSyncRef.current;
+    const movedEnough =
+      !last ||
+      distanceMetersBetween({ latitude: last.latitude, longitude: last.longitude }, livePosition) >=
+        55;
+    const waitedEnough = !last || now - last.at >= 16_000;
+    if (movedEnough && waitedEnough) {
+      lastLocationSyncRef.current = {
+        at: now,
+        latitude: livePosition.latitude,
+        longitude: livePosition.longitude,
+      };
+      void api(
+        '/mechanics/me/location',
+        { latitude: livePosition.latitude, longitude: livePosition.longitude },
+        'PUT',
+      ).catch(() => undefined);
+    }
+  }, [api, assignedJobs, emitMechanicLocation, livePosition, profile?.isOnline]);
 
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -185,77 +315,148 @@ export function Mechanic({
     parsedServices.length >= 1 &&
     parsedServices.length <= 10;
 
+  const stepLabels: [string, string, string, string, string] = [
+    c('ui.step_assigned'),
+    c('ui.step_en_route'),
+    c('ui.step_arrived'),
+    c('ui.step_working'),
+    c('ui.step_done'),
+  ];
+
   return (
     <>
-      <Button title={c('mechanic.available_jobs')} onPress={() => setTab('available')} />
-      <Button title={c('mechanic.assigned_jobs')} onPress={() => setTab('assigned')} />
-      <Button title={c('history.tab')} onPress={() => setTab('history')} />
-      <Button title={c('mechanic.profile_and_status')} onPress={() => setTab('profile')} />
-      {walletSandbox && <Button title={c('settlement.wallet')} onPress={() => setTab('wallet')} />}
-      {walletSandbox && tab === 'wallet' && <Wallet api={api} />}
-      {(loading || busy) && <Text accessibilityLiveRegion="polite">{c('mechanic.loading')}</Text>}
+      <View style={styles.tabRow}>
+        <TabPill
+          title={c('mechanic.available_jobs')}
+          active={tab === 'available'}
+          onPress={() => setTab('available')}
+        />
+        <TabPill
+          title={c('mechanic.assigned_jobs')}
+          active={tab === 'assigned'}
+          onPress={() => setTab('assigned')}
+        />
+        <TabPill
+          title={c('mechanic.profile_and_status')}
+          active={tab === 'profile'}
+          onPress={() => setTab('profile')}
+        />
+        <TabPill
+          title={c('history.tab')}
+          active={tab === 'history'}
+          onPress={() => setTab('history')}
+        />
+        {walletSandbox && (
+          <TabPill
+            title={c('settlement.wallet')}
+            active={tab === 'wallet'}
+            onPress={() => setTab('wallet')}
+          />
+        )}
+      </View>
+
+      {(loading || busy) && (
+        <View style={mechStyles.loadingPill}>
+          <Text accessibilityLiveRegion="polite" style={mechStyles.loadingText}>
+            {c('mechanic.loading')}
+          </Text>
+        </View>
+      )}
+
+      {incomingAlert && (
+        <View accessibilityRole="alert" style={mechStyles.callBanner}>
+          <View style={mechStyles.callBadge}>
+            <Text style={mechStyles.callBadgeText}>
+              {c(
+                incomingAlert.kind === 'assigned'
+                  ? 'mechanic.new_call_assigned_title'
+                  : 'mechanic.new_call_alert_title',
+              )}
+            </Text>
+          </View>
+          {incomingAlert.summary && (
+            <Text style={mechStyles.callSummary}>{incomingAlert.summary}</Text>
+          )}
+          <View style={mechStyles.callActions}>
+            <Button
+              title={
+                incomingAlert.kind === 'assigned'
+                  ? c('mechanic.view_details')
+                  : c('mechanic.available_jobs')
+              }
+              variant="accent"
+              size="sm"
+              style={mechStyles.flexBtn}
+              onPress={() => {
+                if (incomingAlert.kind === 'assigned') {
+                  setTab('assigned');
+                  setDetail(incomingAlert.jobId);
+                } else {
+                  setTab('available');
+                }
+                setIncomingAlert(null);
+              }}
+            />
+            <Button
+              title={c('mechanic.dismiss_alert')}
+              variant="secondary"
+              size="sm"
+              style={mechStyles.flexBtn}
+              onPress={() => setIncomingAlert(null)}
+            />
+          </View>
+        </View>
+      )}
+
       {error && <Notice>{c('mechanic.unable_to_save_or_load')}</Notice>}
       {conflict && <Notice>{c('mechanic.job_already_taken')}</Notice>}
-      <Button
-        title={c('mechanic.refresh')}
-        disabled={busy}
-        onPress={() => void run(() => loadAll())}
-      />
+
+      {walletSandbox && tab === 'wallet' && <Wallet api={api} />}
 
       {tab === 'profile' && (
         <>
-          <Heading>{c('mechanic.profile_heading')}</Heading>
-          {!loading && !profile && <Notice>{c('mechanic.create_profile_first')}</Notice>}
-          <Field
-            label={c('mechanic.display_name')}
-            value={displayName}
-            onChangeText={setDisplayName}
-            maxLength={100}
-          />
-          <Field
-            label={c('mechanic.bio')}
-            value={bio}
-            onChangeText={setBio}
-            maxLength={500}
-            multiline
-          />
-          <Field
-            label={c('mechanic.services')}
-            value={servicesText}
-            onChangeText={setServicesText}
-          />
-          <Button
-            title={c('mechanic.save_profile')}
-            disabled={busy || !canSaveProfile}
-            onPress={() =>
-              void run(async () => {
-                const body: { displayName: string; bio?: string; serviceTypes: string[] } = {
-                  displayName: displayName.trim(),
-                  serviceTypes: parsedServices,
-                };
-                if (bio.trim().length > 0) body.bio = bio.trim();
-                const saved = await api('/mechanics/me/profile', body, 'PUT');
-                if (!isMechanicProfile(saved)) throw new Error('Invalid server response');
-                setProfile(saved);
-                syncProfileForm(saved);
-                await loadAll();
-              })
+          <SectionTitle
+            title={c('mechanic.profile_heading')}
+            right={
+              <Button
+                title={c('mechanic.refresh')}
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onPress={() => void run(() => loadAll())}
+              />
             }
           />
+          {!loading && !profile && <Notice>{c('mechanic.create_profile_first')}</Notice>}
 
           {profile && (
-            <View style={styles.card}>
-              <Text>
-                {profile.isOnline ? c('mechanic.status_online') : c('mechanic.status_offline')}
-              </Text>
+            <Card style={profile.isOnline ? mechStyles.onlineHeroCard : undefined}>
+              <View style={styles.rowBetween}>
+                <View style={mechStyles.statusRow}>
+                  <View
+                    style={[
+                      mechStyles.statusPulseDot,
+                      profile.isOnline ? mechStyles.dotOnline : mechStyles.dotOffline,
+                    ]}
+                  />
+                  <Text style={[styles.cardTitle, profile.isOnline && mechStyles.onlineHeroText]}>
+                    {profile.isOnline ? c('mechanic.status_online') : c('mechanic.status_offline')}
+                  </Text>
+                </View>
+              </View>
               {profile.verification === 'pending' && (
-                <Text>{c('mechanic.verification_pending')}</Text>
+                <Text style={profile.isOnline ? mechStyles.onlineMutedText : styles.mutedText}>
+                  {c('mechanic.verification_pending')}
+                </Text>
               )}
               {['rejected', 'suspended'].includes(profile.verification ?? '') && (
-                <Text>{c('mechanic.verification_blocked')}</Text>
+                <Text style={profile.isOnline ? mechStyles.onlineMutedText : styles.mutedText}>
+                  {c('mechanic.verification_blocked')}
+                </Text>
               )}
               <Button
                 title={profile.isOnline ? c('mechanic.go_offline') : c('mechanic.go_online')}
+                variant={profile.isOnline ? 'dangerOutline' : 'accent'}
                 disabled={
                   busy ||
                   (!!profile.verification && !['legacy', 'verified'].includes(profile.verification))
@@ -291,59 +492,95 @@ export function Mechanic({
               />
               {profile.isOnline && (
                 <>
-                  <Button
-                    title={c('mechanic.update_location_now')}
-                    disabled={busy}
-                    onPress={() =>
-                      void run(async () => {
-                        try {
-                          const updated = await publishCurrentMechanicLocation(api);
-                          setProfile((prev) =>
-                            prev ? { ...prev, locationUpdatedAt: updated.locationUpdatedAt } : prev,
-                          );
-                          setLocationNotice('updated');
-                        } catch (e) {
-                          if (e instanceof ApiError && e.status === 401) throw e;
-                          setLocationNotice('failed');
-                        }
-                      })
-                    }
-                  />
-                  <Button
-                    title={
-                      bgRunning
-                        ? c('mechanic.stop_background_tracking')
-                        : c('mechanic.start_background_tracking')
-                    }
-                    disabled={busy}
-                    onPress={() =>
-                      void run(async () => {
-                        if (bgRunning) {
-                          await stopMechanicBackgroundLocation();
-                          setBgRunning(false);
-                        } else {
-                          const result = await startMechanicBackgroundLocation({
-                            userId,
-                            title: c('mechanic.bg_notification_title'),
-                            body: c('mechanic.bg_notification_body'),
-                          });
-                          if (result.started) {
-                            setBgRunning(true);
-                          } else if (result.reason === 'permission_denied') {
-                            setLocationNotice('bg_denied');
-                          } else if (result.reason === 'unsupported') {
-                            setLocationNotice('bg_unsupported');
-                          } else {
+                  <View style={mechStyles.actionPair}>
+                    <Button
+                      title={c('mechanic.update_location_now')}
+                      variant="secondary"
+                      size="sm"
+                      style={mechStyles.flexBtn}
+                      disabled={busy}
+                      onPress={() =>
+                        void run(async () => {
+                          try {
+                            const updated = await publishCurrentMechanicLocation(api);
+                            setProfile((prev) =>
+                              prev
+                                ? { ...prev, locationUpdatedAt: updated.locationUpdatedAt }
+                                : prev,
+                            );
+                            setLocationNotice('updated');
+                          } catch (e) {
+                            if (e instanceof ApiError && e.status === 401) throw e;
                             setLocationNotice('failed');
                           }
-                        }
-                      })
-                    }
-                  />
-                  {bgRunning && <Text>{c('mechanic.background_tracking_active')}</Text>}
+                        })
+                      }
+                    />
+                    <Button
+                      title={
+                        bgRunning
+                          ? c('mechanic.stop_background_tracking')
+                          : c('mechanic.start_background_tracking')
+                      }
+                      variant="secondary"
+                      size="sm"
+                      style={mechStyles.flexBtn}
+                      disabled={busy}
+                      onPress={() =>
+                        void run(async () => {
+                          if (bgRunning) {
+                            await stopMechanicBackgroundLocation();
+                            setBgRunning(false);
+                          } else {
+                            const result = await startMechanicBackgroundLocation({
+                              userId,
+                              title: c('mechanic.bg_notification_title'),
+                              body: c('mechanic.bg_notification_body'),
+                            });
+                            if (result.started) {
+                              setBgRunning(true);
+                            } else if (result.reason === 'permission_denied') {
+                              setLocationNotice('bg_denied');
+                            } else if (result.reason === 'unsupported') {
+                              setLocationNotice('bg_unsupported');
+                            } else {
+                              setLocationNotice('failed');
+                            }
+                          }
+                        })
+                      }
+                    />
+                  </View>
+                  {bgRunning && (
+                    <Text style={mechStyles.onlineMutedText}>
+                      {c('mechanic.background_tracking_active')}
+                    </Text>
+                  )}
+                  {livePosition && (
+                    <MapProvider
+                      center={livePosition}
+                      pins={[
+                        {
+                          id: 'mechanic-self',
+                          coordinate: livePosition,
+                          title: c('map.your_live_position'),
+                          kind: 'mechanic',
+                        },
+                      ]}
+                      title={c('mechanic.live_location_map_title')}
+                      attribution={c('map.free_attribution')}
+                      googleMapsLabel={c('map.open_google_maps')}
+                      liveStatus={c('map.live_tracking_active')}
+                      height={220}
+                    />
+                  )}
                 </>
               )}
-              {locationNotice === 'updated' && <Text>{c('mechanic.location_updated')}</Text>}
+              {locationNotice === 'updated' && (
+                <Text style={profile.isOnline ? mechStyles.onlineMutedText : styles.bodyText}>
+                  {c('mechanic.location_updated')}
+                </Text>
+              )}
               {locationNotice === 'failed' && (
                 <Notice>{c('mechanic.location_update_failed')}</Notice>
               )}
@@ -353,30 +590,119 @@ export function Mechanic({
               {locationNotice === 'bg_unsupported' && (
                 <Notice>{c('mechanic.background_tracking_unsupported')}</Notice>
               )}
-            </View>
+            </Card>
           )}
+
+          {profile && (
+            <Card>
+              <Text style={styles.cardTitle}>
+                {soundEnabled ? c('mechanic.sound_alert_on') : c('mechanic.sound_alert_off')}
+              </Text>
+              <View style={mechStyles.actionPair}>
+                <Button
+                  title={
+                    soundEnabled ? c('mechanic.mute_alert_sound') : c('mechanic.unmute_alert_sound')
+                  }
+                  variant="secondary"
+                  size="sm"
+                  style={mechStyles.flexBtn}
+                  onPress={() => setSoundEnabled((prev) => !prev)}
+                />
+                <Button
+                  title={c('mechanic.test_alert_sound')}
+                  variant="accent"
+                  size="sm"
+                  style={mechStyles.flexBtn}
+                  onPress={() =>
+                    void playIncomingJobAlert({
+                      title: c('mechanic.new_call_alert_title'),
+                      body: c('mechanic.sound_alert_on'),
+                    })
+                  }
+                />
+              </View>
+            </Card>
+          )}
+
+          <Card>
+            <Field
+              label={c('mechanic.display_name')}
+              value={displayName}
+              onChangeText={setDisplayName}
+              maxLength={100}
+            />
+            <Field
+              label={c('mechanic.bio')}
+              value={bio}
+              onChangeText={setBio}
+              maxLength={500}
+              multiline
+            />
+            <Field
+              label={c('mechanic.services')}
+              value={servicesText}
+              onChangeText={setServicesText}
+            />
+            <Button
+              title={c('mechanic.save_profile')}
+              variant="primary"
+              disabled={busy || !canSaveProfile}
+              onPress={() =>
+                void run(async () => {
+                  const body: { displayName: string; bio?: string; serviceTypes: string[] } = {
+                    displayName: displayName.trim(),
+                    serviceTypes: parsedServices,
+                  };
+                  if (bio.trim().length > 0) body.bio = bio.trim();
+                  const saved = await api('/mechanics/me/profile', body, 'PUT');
+                  if (!isMechanicProfile(saved)) throw new Error('Invalid server response');
+                  setProfile(saved);
+                  syncProfileForm(saved);
+                  await loadAll();
+                })
+              }
+            />
+          </Card>
         </>
       )}
 
       {tab === 'available' && (
         <>
-          <Heading>{c('mechanic.available_jobs')}</Heading>
+          <SectionTitle
+            title={c('mechanic.available_jobs')}
+            right={
+              <Button
+                title={c('mechanic.refresh')}
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onPress={() => void run(() => loadAll())}
+              />
+            }
+          />
           {!loading && !profile && <Notice>{c('mechanic.create_profile_first')}</Notice>}
           {!loading && profile && !error && !profile.isOnline && (
-            <Text>{c('mechanic.go_online_to_browse')}</Text>
+            <Card>
+              <Text style={styles.mutedText}>{c('mechanic.go_online_to_browse')}</Text>
+            </Card>
           )}
           {!loading && profile?.isOnline && !error && !availableJobs.length && (
-            <Text>{c('mechanic.no_available_jobs')}</Text>
+            <Card>
+              <Text style={styles.mutedText}>{c('mechanic.no_available_jobs')}</Text>
+            </Card>
           )}
           {profile?.isOnline &&
             availableJobs.map((j) => (
-              <View key={j.id} style={styles.card}>
-                <Text>
-                  {j.vehicle.label} ({j.vehicle.type}) · {j.serviceType}
-                </Text>
-                <Text>{j.description}</Text>
+              <Card key={j.id} style={mechStyles.offerCard}>
+                <View style={styles.rowBetween}>
+                  <Text style={[styles.cardTitle, mechStyles.flexTitle]}>
+                    {j.vehicle.label} ({j.vehicle.type}) · {j.serviceType}
+                  </Text>
+                </View>
+                <Text style={styles.bodyText}>{j.description}</Text>
                 <Button
                   title={c('mechanic.accept_job')}
+                  variant="accent"
                   disabled={busy}
                   onPress={() =>
                     void run(async () => {
@@ -386,6 +712,10 @@ export function Mechanic({
                           {},
                         );
                         if (!isJob(accepted)) throw new Error('Invalid server response');
+                        if (knownAssignedIdsRef.current) {
+                          knownAssignedIdsRef.current.add(accepted.id);
+                        }
+                        setIncomingAlert(null);
                         setDetail(accepted.id);
                         setTab('assigned');
                         await loadAll();
@@ -400,56 +730,82 @@ export function Mechanic({
                     })
                   }
                 />
-              </View>
+              </Card>
             ))}
         </>
       )}
 
       {(tab === 'assigned' || tab === 'history') && (
         <>
-          <Heading>{c(tab === 'history' ? 'history.heading' : 'mechanic.assigned_jobs')}</Heading>
+          <SectionTitle
+            title={c(tab === 'history' ? 'history.heading' : 'mechanic.assigned_jobs')}
+            right={
+              <Button
+                title={c('mechanic.refresh')}
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onPress={() => void run(() => loadAll())}
+              />
+            }
+          />
           {(() => {
             const visibleJobs =
               tab === 'history' ? assignedJobs.filter(isHistoryJob) : assignedJobs;
             return (
               <>
                 {tab === 'history' && !loading && !error && visibleJobs.length > 0 && (
-                  <Text>
-                    {c('history.summary_prefix')} {visibleJobs.length}
-                  </Text>
+                  <Card style={mechStyles.summaryHero}>
+                    <Text style={mechStyles.summaryHeroText}>
+                      {c('history.summary_prefix')} {visibleJobs.length}
+                    </Text>
+                  </Card>
                 )}
                 {!loading && !error && !visibleJobs.length && (
-                  <Text>
-                    {c(tab === 'history' ? 'history.empty' : 'mechanic.no_assigned_jobs')}
-                  </Text>
+                  <Card>
+                    <Text style={styles.mutedText}>
+                      {c(tab === 'history' ? 'history.empty' : 'mechanic.no_assigned_jobs')}
+                    </Text>
+                  </Card>
                 )}
                 {visibleJobs.map((j) => {
                   const nextAction = NEXT_ACTION_BY_STATUS[j.status];
                   const timestamp = formatJobTimestamp(j);
                   return (
-                    <View key={j.id} style={styles.card}>
-                      <Text>
-                        {j.vehicle.label} · {j.serviceType}
-                      </Text>
-                      <Text>{c(`status.${j.status}`)}</Text>
+                    <Card key={j.id}>
+                      <View style={styles.rowBetween}>
+                        <Text style={[styles.cardTitle, mechStyles.flexTitle]}>
+                          {j.vehicle.label} · {j.serviceType}
+                        </Text>
+                        <StatusBadge status={j.status} label={c(`status.${j.status}`)} />
+                      </View>
+                      {['assigned', 'en_route', 'arrived', 'in_progress', 'completed'].includes(
+                        j.status,
+                      ) && <JobProgressStepper status={j.status} labels={stepLabels} />}
                       {timestamp && (
-                        <Text>
+                        <Text style={styles.mutedText}>
                           {c('history.date_label')}: {timestamp}
                         </Text>
                       )}
                       <Button
                         title={c('mechanic.view_details')}
+                        variant={detail === j.id ? 'secondary' : 'primary'}
+                        size="sm"
                         onPress={() => setDetail(detail === j.id ? null : j.id)}
                       />
                       {detail === j.id && (
-                        <>
-                          <Text>{j.description}</Text>
-                          <Text>
-                            {j.latitude.toFixed(5)}, {j.longitude.toFixed(5)}
-                          </Text>
-                          {j.vehicle.registrationNumber && (
-                            <Text>{j.vehicle.registrationNumber}</Text>
-                          )}
+                        <View style={mechStyles.detailsSection}>
+                          <Text style={styles.bodyText}>{j.description}</Text>
+                          <View style={mechStyles.metaRow}>
+                            <Text style={mechStyles.metaChip}>
+                              {j.latitude.toFixed(5)}, {j.longitude.toFixed(5)}
+                            </Text>
+                            {j.vehicle.registrationNumber && (
+                              <Text style={mechStyles.metaChip}>
+                                {j.vehicle.registrationNumber}
+                              </Text>
+                            )}
+                          </View>
                           <JobConversation key={j.id} job={j} api={api} userId={userId} />
                           {j.priced && (
                             <JobPricing
@@ -471,52 +827,219 @@ export function Mechanic({
                                 coordinate: { latitude: j.latitude, longitude: j.longitude },
                                 title: c('mechanic.pickup_pin_title'),
                                 description: j.vehicle.label,
+                                kind: 'pickup',
                               },
+                              ...(livePosition
+                                ? [
+                                    {
+                                      id: 'mechanic-live',
+                                      coordinate: livePosition,
+                                      title: c('map.your_live_position'),
+                                      kind: 'mechanic' as const,
+                                    },
+                                  ]
+                                : []),
                             ]}
+                            route={
+                              livePosition
+                                ? {
+                                    from: livePosition,
+                                    to: { latitude: j.latitude, longitude: j.longitude },
+                                  }
+                                : undefined
+                            }
                             title={c('mechanic.pickup_map_title')}
                             attribution={c('mechanic.pickup_map_attribution')}
+                            googleMapsTarget={{ latitude: j.latitude, longitude: j.longitude }}
+                            googleMapsOrigin={livePosition ?? undefined}
+                            googleMapsMode="directions"
+                            googleMapsLabel={c('map.navigate_google_maps')}
+                            liveStatus={
+                              livePosition
+                                ? `${c('map.live_tracking_active')} · ${formatDistanceLabel(
+                                    distanceMetersBetween(livePosition, {
+                                      latitude: j.latitude,
+                                      longitude: j.longitude,
+                                    }),
+                                  )}`
+                                : undefined
+                            }
                           />
                           {nextAction && !(j.priced && nextAction === 'start_service') && (
                             <Button
                               disabled={busy}
+                              variant="primary"
                               title={c(`mechanic.action_${nextAction}`)}
                               onPress={() => setConfirm({ id: j.id, action: nextAction })}
                             />
                           )}
-                        </>
+                        </View>
                       )}
-                    </View>
+                    </Card>
                   );
                 })}
               </>
             );
           })()}
           {confirm && (
-            <View style={styles.card}>
-              <Text>{c('mechanic.confirm_action')}</Text>
-              <Button
-                title={c('mechanic.confirm')}
-                disabled={busy}
-                onPress={() =>
-                  void run(async () => {
-                    await api(
-                      '/service-requests/' + encodeURIComponent(confirm.id) + '/transitions',
-                      { action: confirm.action },
-                    );
-                    setConfirm(null);
-                    await loadAll();
-                  })
-                }
-              />
-              <Button
-                title={c('mechanic.go_back')}
-                disabled={busy}
-                onPress={() => setConfirm(null)}
-              />
-            </View>
+            <Card style={mechStyles.confirmCard}>
+              <Text style={styles.cardTitle}>{c('mechanic.confirm_action')}</Text>
+              <View style={mechStyles.actionPair}>
+                <Button
+                  title={c('mechanic.confirm')}
+                  variant="primary"
+                  disabled={busy}
+                  style={mechStyles.flexBtn}
+                  onPress={() =>
+                    void run(async () => {
+                      await api(
+                        '/service-requests/' + encodeURIComponent(confirm.id) + '/transitions',
+                        { action: confirm.action },
+                      );
+                      setConfirm(null);
+                      await loadAll();
+                    })
+                  }
+                />
+                <Button
+                  title={c('mechanic.go_back')}
+                  variant="secondary"
+                  disabled={busy}
+                  style={mechStyles.flexBtn}
+                  onPress={() => setConfirm(null)}
+                />
+              </View>
+            </Card>
           )}
         </>
       )}
     </>
   );
 }
+
+const mechStyles = StyleSheet.create({
+  loadingPill: {
+    alignSelf: 'flex-start',
+    backgroundColor: palette.accentSoft,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 5,
+  },
+  loadingText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: palette.primary,
+  },
+  callBanner: {
+    padding: 16,
+    gap: 10,
+    borderRadius: 20,
+    borderWidth: 2,
+    borderColor: palette.warning,
+    backgroundColor: palette.warningSoft,
+    shadowColor: '#D97706',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 14,
+    elevation: 4,
+  },
+  callBadge: {
+    alignSelf: 'flex-start',
+    backgroundColor: palette.warning,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  callBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+  },
+  callSummary: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: palette.warningText,
+  },
+  callActions: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  onlineHeroCard: {
+    backgroundColor: palette.primary,
+    borderColor: palette.primary,
+  },
+  onlineHeroText: {
+    color: '#FFFFFF',
+  },
+  onlineMutedText: {
+    fontSize: 13,
+    color: '#D1FAE5',
+    lineHeight: 18,
+  },
+  statusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  statusPulseDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  dotOnline: {
+    backgroundColor: '#34D399',
+  },
+  dotOffline: {
+    backgroundColor: palette.textMuted,
+  },
+  actionPair: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  flexBtn: {
+    flex: 1,
+  },
+  flexTitle: {
+    flex: 1,
+  },
+  offerCard: {
+    borderLeftWidth: 4,
+    borderLeftColor: palette.accent,
+  },
+  summaryHero: {
+    backgroundColor: palette.primary,
+    borderColor: palette.primary,
+    paddingVertical: 14,
+  },
+  summaryHeroText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  detailsSection: {
+    gap: 12,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: palette.border,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  metaChip: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: palette.textSecondary,
+    backgroundColor: palette.surfaceMuted,
+    borderWidth: 1,
+    borderColor: palette.border,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  confirmCard: {
+    borderColor: palette.primary,
+    borderWidth: 1.5,
+  },
+});

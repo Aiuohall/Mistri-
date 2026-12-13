@@ -1,11 +1,15 @@
 import {
   BadRequestException,
   ForbiddenException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import type { Repository } from 'typeorm';
+
+import { JobEventsGateway } from '../job-engagement/job-events.gateway';
 
 import type { NearbyMechanicsQueryDto } from './dto/nearby-mechanics-query.dto';
 import type { NearbyMechanicResponse } from './dto/nearby-mechanic.response';
@@ -42,6 +46,7 @@ export class MechanicsService {
   constructor(
     @InjectRepository(MechanicProfile)
     private readonly mechanicsRepository: Repository<MechanicProfile>,
+    @Optional() @Inject(JobEventsGateway) private readonly jobEventsGateway?: JobEventsGateway,
   ) {}
 
   async upsertProfile(
@@ -137,7 +142,32 @@ export class MechanicsService {
       );
     }
 
-    return { locationUpdatedAt: this.toIsoString(locationUpdate.location_updated_at) };
+    const updatedAt = this.toIsoString(locationUpdate.location_updated_at);
+    if (this.jobEventsGateway) {
+      void this.mechanicsRepository
+        .query<Array<{ id: string; customer_id: string }>>(
+          `
+          SELECT id, customer_id
+          FROM service_requests
+          WHERE mechanic_id = $1
+            AND status IN ('assigned', 'en_route', 'arrived', 'in_progress')
+        `,
+          [userId],
+        )
+        .then((activeJobs) => {
+          for (const activeJob of activeJobs) {
+            this.jobEventsGateway?.emitMechanicLocation(activeJob.customer_id, {
+              jobId: activeJob.id,
+              latitude: dto.latitude,
+              longitude: dto.longitude,
+              updatedAt,
+            });
+          }
+        })
+        .catch(() => undefined);
+    }
+
+    return { locationUpdatedAt: updatedAt };
   }
 
   async findNearby(query: NearbyMechanicsQueryDto): Promise<NearbyMechanicResponse[]> {
