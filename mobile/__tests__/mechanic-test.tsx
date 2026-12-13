@@ -14,6 +14,7 @@ import {
 
 jest.mock('../src/alert-sound', () => ({
   playIncomingJobAlert: jest.fn().mockResolvedValue(undefined),
+  preloadIncomingJobAlert: jest.fn().mockResolvedValue(null),
   ensureNotificationChannels: jest.fn().mockResolvedValue(undefined),
 }));
 
@@ -279,4 +280,28 @@ it('lets a mechanic test and toggle incoming call alert sounds', async () => {
 
   await fireEvent.press(ui.getByRole('button', { name: 'Mute alert sound' }));
   expect(ui.getByText('Call alert sound: Muted')).toBeOnTheScreen();
+});
+
+it('plays the alert sound and shows the call banner when a new open job arrives', async () => {
+  let available: (typeof availableJob)[] = [];
+  const api = jest.fn(async (path: string) => {
+    if (path === '/mechanics/me') return { ...profile, isOnline: true };
+    if (path === '/service-requests/available') return available;
+    if (path === '/service-requests/assigned/me') return [];
+    throw new Error(`Unexpected ${path}`);
+  });
+
+  const ui = await renderMechanic(api);
+  await waitFor(() => expect(ui.getByText('No open jobs available right now.')).toBeOnTheScreen());
+  expect(playIncomingJobAlert).not.toHaveBeenCalled();
+
+  available = [availableJob];
+  await fireEvent.press(ui.getByRole('button', { name: 'Refresh' }));
+  await waitFor(() => expect(ui.getByText('New roadside call received!')).toBeOnTheScreen());
+  expect(playIncomingJobAlert).toHaveBeenCalledWith(
+    expect.objectContaining({
+      jobId: 'req-open-1',
+      title: 'New roadside call received!',
+    }),
+  );
 });

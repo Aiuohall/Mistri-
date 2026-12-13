@@ -91,22 +91,21 @@ export function buildLeafletMapHtml(initialState: LeafletMapState): string {
     attributionControl: true
   }).setView([initial.center.latitude, initial.center.longitude], 15);
 
-  var carto = L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png', {
+  var osm = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
-    subdomains: 'abcd',
-    attribution: '&copy; OpenStreetMap &copy; CARTO'
+    attribution: '&copy; OpenStreetMap contributors'
   });
-  var osmFallbackAdded = false;
-  carto.on('tileerror', function () {
-    if (!osmFallbackAdded) {
-      osmFallbackAdded = true;
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  var esriFallbackAdded = false;
+  osm.on('tileerror', function () {
+    if (!esriFallbackAdded) {
+      esriFallbackAdded = true;
+      L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
         maxZoom: 19,
-        attribution: '&copy; OpenStreetMap contributors'
+        attribution: 'Tiles &copy; Esri &mdash; OpenStreetMap'
       }).addTo(map);
     }
   });
-  carto.addTo(map);
+  osm.addTo(map);
 
   var layerGroup = L.layerGroup().addTo(map);
   var hasFitted = false;

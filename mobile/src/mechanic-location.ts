@@ -8,6 +8,10 @@ import { apiUrl, auth } from './auth';
 
 export const MECHANIC_LOCATION_TASK = 'MISTRI_MECHANIC_BACKGROUND_LOCATION';
 const TRACKING_OWNER_KEY = 'mistri.mechanicLocationOwner';
+const secureStoreOptions: SecureStore.SecureStoreOptions | undefined =
+  Platform.OS === 'ios' && typeof SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY === 'number'
+    ? { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }
+    : undefined;
 
 export type BackgroundLocationStartResult =
   { started: true } | { started: false; reason: 'unsupported' | 'permission_denied' | 'failed' };
@@ -81,17 +85,26 @@ export async function startMechanicBackgroundLocation(notification: {
       return { started: false, reason: 'permission_denied' };
     }
     const alreadyRunning = await Location.hasStartedLocationUpdatesAsync(MECHANIC_LOCATION_TASK);
-    await SecureStore.setItemAsync(TRACKING_OWNER_KEY, notification.userId);
+    await SecureStore.setItemAsync(TRACKING_OWNER_KEY, notification.userId, secureStoreOptions);
     if (!alreadyRunning) {
       await Location.startLocationUpdatesAsync(MECHANIC_LOCATION_TASK, {
         accuracy: Location.Accuracy.Balanced,
         timeInterval: 15_000,
         distanceInterval: 50,
+        deferredUpdatesInterval: 15_000,
+        deferredUpdatesDistance: 50,
         showsBackgroundLocationIndicator: true,
-        foregroundService: {
-          notificationTitle: notification.title,
-          notificationBody: notification.body,
-        },
+        ...(Platform.OS === 'ios'
+          ? {
+              activityType: Location.ActivityType.AutomotiveNavigation,
+              pausesUpdatesAutomatically: false,
+            }
+          : {
+              foregroundService: {
+                notificationTitle: notification.title,
+                notificationBody: notification.body,
+              },
+            }),
       });
     }
     return { started: true };

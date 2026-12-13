@@ -7,6 +7,10 @@ import { ensureNotificationChannels } from './alert-sound';
 
 type Api = ReturnType<typeof createApi>;
 const storageKey = 'mistri.push-installation';
+const secureStoreOptions: SecureStore.SecureStoreOptions | undefined =
+  Platform.OS === 'ios' && typeof SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY === 'number'
+    ? { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }
+    : undefined;
 let registration: Promise<boolean> | undefined;
 
 export const supportsPush =
@@ -28,14 +32,22 @@ export function enablePush(api: Api, userId: string) {
     const notifications = await import('expo-notifications');
     await ensureNotificationChannels();
     const existing = await notifications.getPermissionsAsync();
-    const permission = existing.granted ? existing : await notifications.requestPermissionsAsync();
+    const permission = existing.granted
+      ? existing
+      : await notifications.requestPermissionsAsync({
+          ios: {
+            allowAlert: true,
+            allowBadge: true,
+            allowSound: true,
+          },
+        });
     if (!permission.granted) return false;
 
     const token = (await notifications.getExpoPushTokenAsync({ projectId })).data;
     const previous = await storedToken(userId);
     if (previous && previous !== token)
       await api('/push/installations/revoke', { token: previous });
-    await SecureStore.setItemAsync(storageKey, userId + ':' + token);
+    await SecureStore.setItemAsync(storageKey, userId + ':' + token, secureStoreOptions);
     await api('/push/installations', { token }, 'PUT');
     return true;
   })().finally(() => {
@@ -74,7 +86,7 @@ export function watchPushToken(api: Api, userId: string) {
           if (!active || token === previous || (await storedToken(userId)) !== previous) return;
           await api('/push/installations/revoke', { token: previous });
           await api('/push/installations', { token }, 'PUT');
-          await SecureStore.setItemAsync(storageKey, userId + ':' + token);
+          await SecureStore.setItemAsync(storageKey, userId + ':' + token, secureStoreOptions);
         })().catch(() => undefined);
       });
       cleanup = () => sub.remove();

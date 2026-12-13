@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { playIncomingJobAlert } from './alert-sound';
+import { AppState, StyleSheet, Text, View } from 'react-native';
+import { playIncomingJobAlert, preloadIncomingJobAlert } from './alert-sound';
 import {
   ApiError,
   formatJobTimestamp,
@@ -33,6 +33,7 @@ import {
 import {
   Button,
   Card,
+  ConfirmModal,
   Field,
   JobProgressStepper,
   Notice,
@@ -164,12 +165,40 @@ export function Mechanic({
     if (knownAvailableIdsRef.current === null) {
       knownAvailableIdsRef.current = new Set(nextAvailable.map((job) => job.id));
     } else {
+      const newlyAvailable = nextAvailable.find(
+        (job) => !knownAvailableIdsRef.current?.has(job.id),
+      );
       for (const job of nextAvailable) knownAvailableIdsRef.current.add(job.id);
+      if (newlyAvailable && loadedProfile.isOnline) {
+        const summary = `${newlyAvailable.vehicle.label} · ${newlyAvailable.serviceType}`;
+        setIncomingAlert({ kind: 'available', jobId: newlyAvailable.id, summary });
+        if (soundEnabledRef.current) {
+          void playIncomingJobAlert({
+            title: c('mechanic.new_call_alert_title'),
+            body: summary,
+            jobId: newlyAvailable.id,
+          });
+        }
+      }
     }
     if (knownAssignedIdsRef.current === null) {
       knownAssignedIdsRef.current = new Set(nextAssigned.map((job) => job.id));
     } else {
+      const newlyAssigned = nextAssigned.find(
+        (job) => job.status === 'assigned' && !knownAssignedIdsRef.current?.has(job.id),
+      );
       for (const job of nextAssigned) knownAssignedIdsRef.current.add(job.id);
+      if (newlyAssigned) {
+        const summary = `${newlyAssigned.vehicle.label} · ${newlyAssigned.serviceType}`;
+        setIncomingAlert({ kind: 'assigned', jobId: newlyAssigned.id, summary });
+        if (soundEnabledRef.current) {
+          void playIncomingJobAlert({
+            title: c('mechanic.new_call_assigned_title'),
+            body: summary,
+            jobId: newlyAssigned.id,
+          });
+        }
+      }
     }
     setAvailableJobs(nextAvailable);
     setAssignedJobs(nextAssigned);
@@ -261,6 +290,63 @@ export function Mechanic({
       })
       .catch(() => undefined);
   });
+
+  useEffect(() => {
+    if (!profile?.isOnline) return;
+    void preloadIncomingJobAlert();
+    let active = true;
+    const poll = () => {
+      if (!active || AppState.currentState === 'background') return;
+      void Promise.all([api('/service-requests/available'), api('/service-requests/assigned/me')])
+        .then(([avail, assigned]) => {
+          if (!active) return;
+          const nextAvailable = readList(avail, isAvailableJob);
+          const nextAssigned = readList(assigned, isJob);
+          const knownAvail = knownAvailableIdsRef.current ?? new Set<string>();
+          const newlyAvailable = nextAvailable.find((job) => !knownAvail.has(job.id));
+          for (const job of nextAvailable) knownAvail.add(job.id);
+          knownAvailableIdsRef.current = knownAvail;
+
+          const knownAssig = knownAssignedIdsRef.current ?? new Set<string>();
+          const newlyAssigned = nextAssigned.find(
+            (job) => job.status === 'assigned' && !knownAssig.has(job.id),
+          );
+          for (const job of nextAssigned) knownAssig.add(job.id);
+          knownAssignedIdsRef.current = knownAssig;
+
+          setAvailableJobs(nextAvailable);
+          setAssignedJobs(nextAssigned);
+
+          if (newlyAssigned) {
+            const summary = `${newlyAssigned.vehicle.label} · ${newlyAssigned.serviceType}`;
+            setIncomingAlert({ kind: 'assigned', jobId: newlyAssigned.id, summary });
+            if (soundEnabledRef.current) {
+              void playIncomingJobAlert({
+                title: c('mechanic.new_call_assigned_title'),
+                body: summary,
+                jobId: newlyAssigned.id,
+              });
+            }
+          } else if (newlyAvailable) {
+            const summary = `${newlyAvailable.vehicle.label} · ${newlyAvailable.serviceType}`;
+            setIncomingAlert({ kind: 'available', jobId: newlyAvailable.id, summary });
+            if (soundEnabledRef.current) {
+              void playIncomingJobAlert({
+                title: c('mechanic.new_call_alert_title'),
+                body: summary,
+                jobId: newlyAvailable.id,
+              });
+            }
+          }
+        })
+        .catch(() => undefined);
+    };
+    const timer = setInterval(poll, 5_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [api, profile?.isOnline]);
 
   useEffect(() => {
     if (!profile?.isOnline || !livePosition) return;
@@ -881,36 +967,27 @@ export function Mechanic({
               </>
             );
           })()}
-          {confirm && (
-            <Card style={mechStyles.confirmCard}>
-              <Text style={styles.cardTitle}>{c('mechanic.confirm_action')}</Text>
-              <View style={mechStyles.actionPair}>
-                <Button
-                  title={c('mechanic.confirm')}
-                  variant="primary"
-                  disabled={busy}
-                  style={mechStyles.flexBtn}
-                  onPress={() =>
-                    void run(async () => {
-                      await api(
-                        '/service-requests/' + encodeURIComponent(confirm.id) + '/transitions',
-                        { action: confirm.action },
-                      );
-                      setConfirm(null);
-                      await loadAll();
-                    })
-                  }
-                />
-                <Button
-                  title={c('mechanic.go_back')}
-                  variant="secondary"
-                  disabled={busy}
-                  style={mechStyles.flexBtn}
-                  onPress={() => setConfirm(null)}
-                />
-              </View>
-            </Card>
-          )}
+          <ConfirmModal
+            visible={Boolean(confirm)}
+            title={c('mechanic.confirm_action')}
+            detail={confirm ? c(`mechanic.action_${confirm.action}`) : undefined}
+            confirmLabel={c('mechanic.confirm')}
+            cancelLabel={c('mechanic.go_back')}
+            confirmVariant="primary"
+            disabled={busy}
+            onConfirm={() => {
+              if (!confirm) return;
+              const pending = confirm;
+              void run(async () => {
+                await api('/service-requests/' + encodeURIComponent(pending.id) + '/transitions', {
+                  action: pending.action,
+                });
+                setConfirm(null);
+                await loadAll();
+              });
+            }}
+            onCancel={() => setConfirm(null)}
+          />
         </>
       )}
     </>
@@ -1037,9 +1114,5 @@ const mechStyles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 4,
-  },
-  confirmCard: {
-    borderColor: palette.primary,
-    borderWidth: 1.5,
   },
 });

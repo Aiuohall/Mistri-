@@ -1,5 +1,7 @@
 import Constants, { ExecutionEnvironment } from 'expo-constants';
+import type { AudioPlayer } from 'expo-audio';
 import { AppState, Platform, Vibration } from 'react-native';
+import { ALERT_SOUND_DATA_URI } from './alert-sound-data';
 
 export const JOB_CALLS_CHANNEL_ID = 'job-calls';
 export const JOB_UPDATES_CHANNEL_ID = 'job-updates-v2';
@@ -7,9 +9,11 @@ export const JOB_UPDATES_CHANNEL_ID = 'job-updates-v2';
 const isStandalone = Constants.executionEnvironment !== ExecutionEnvironment.StoreClient;
 let channelsConfigured = false;
 let audioModeConfigured = false;
+let cachedPlayer: AudioPlayer | null = null;
+let preparingPlayer: Promise<AudioPlayer | null> | null = null;
 
 export async function ensureNotificationChannels(): Promise<void> {
-  if (Platform.OS === 'web' || channelsConfigured) return;
+  if (Platform.OS === 'web' || !isStandalone || channelsConfigured) return;
   try {
     const notifications = await import('expo-notifications');
     if (typeof notifications.setNotificationHandler === 'function') {
@@ -88,44 +92,73 @@ function playWebChime(): boolean {
   }
 }
 
+export async function preloadIncomingJobAlert(): Promise<AudioPlayer | null> {
+  if (Platform.OS === 'web') return null;
+  if (cachedPlayer) return cachedPlayer;
+  preparingPlayer ??= (async () => {
+    try {
+      const expoAudio = await import('expo-audio');
+      if (typeof expoAudio.createAudioPlayer !== 'function') return null;
+      if (!audioModeConfigured && typeof expoAudio.setAudioModeAsync === 'function') {
+        await expoAudio.setAudioModeAsync({
+          playsInSilentMode: true,
+          interruptionMode: 'duckOthers',
+          shouldPlayInBackground: false,
+          allowsRecording: false,
+          shouldRouteThroughEarpiece: false,
+        });
+        audioModeConfigured = true;
+      }
+      // Embedded data:audio/wav;base64 URI is decoded directly to a native .wav temp file on iOS
+      // and played via ExoPlayer DataSchemeDataSource on Android without Metro/tunnel downloads.
+      const player = expoAudio.createAudioPlayer({ uri: ALERT_SOUND_DATA_URI });
+      player.volume = 1.0;
+      if (typeof player.addListener === 'function') {
+        player.addListener('playbackStatusUpdate', (status) => {
+          if (status.error) {
+            console.warn('[Mistri audio playback error]', status.error);
+            if (cachedPlayer === player) {
+              cachedPlayer = null;
+            }
+          }
+        });
+      }
+      cachedPlayer = player;
+      return player;
+    } catch (err) {
+      console.warn('[Mistri audio init error]', err);
+      return null;
+    } finally {
+      preparingPlayer = null;
+    }
+  })();
+  return preparingPlayer;
+}
+
 async function playNativeAlertSound(): Promise<boolean> {
   try {
     const expoAudio = await import('expo-audio');
-    if (typeof expoAudio.createAudioPlayer !== 'function') return false;
-    if (!audioModeConfigured && typeof expoAudio.setAudioModeAsync === 'function') {
-      await expoAudio.setAudioModeAsync({
-        playsInSilentMode: true,
-        interruptionMode: 'duckOthers',
-        shouldPlayInBackground: false,
-      });
-      audioModeConfigured = true;
+    if (typeof expoAudio.setIsAudioActiveAsync === 'function') {
+      await expoAudio.setIsAudioActiveAsync(true);
     }
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const alertAsset = require('../assets/sounds/new_job_alert.wav') as number;
-    const player = expoAudio.createAudioPlayer(alertAsset);
+    const player = await preloadIncomingJobAlert();
+    if (!player) return false;
     player.volume = 1.0;
-    let cleaned = false;
-    const cleanup = () => {
-      if (cleaned) return;
-      cleaned = true;
-      try {
-        player.remove();
-      } catch {
-        // Ignore cleanup errors.
-      }
-    };
-    const timer = setTimeout(cleanup, 3_500);
-    if (typeof player.addListener === 'function') {
-      player.addListener('playbackStatusUpdate', (status) => {
-        if (status.didJustFinish) {
-          clearTimeout(timer);
-          cleanup();
-        }
-      });
+    if (player.currentTime > 0.05 && typeof player.seekTo === 'function') {
+      await player.seekTo(0).catch(() => undefined);
     }
     player.play();
     return true;
-  } catch {
+  } catch (err) {
+    console.warn('[Mistri audio play error]', err);
+    if (cachedPlayer) {
+      try {
+        cachedPlayer.remove();
+      } catch {
+        // Ignore cleanup errors.
+      }
+      cachedPlayer = null;
+    }
     return false;
   }
 }
@@ -134,20 +167,20 @@ export async function playIncomingJobAlert(options?: {
   title?: string;
   body?: string;
   jobId?: string;
-}): Promise<void> {
+}): Promise<boolean> {
   if (Platform.OS === 'web') {
-    playWebChime();
-    return;
+    return playWebChime();
   }
 
   try {
-    Vibration.vibrate([0, 350, 150, 350, 150, 450]);
+    // On iOS each element in a Vibration array is a pause interval between fixed pulses.
+    Vibration.vibrate(Platform.OS === 'ios' ? [0, 450, 450] : [0, 350, 150, 350, 150, 450]);
   } catch {
     // Vibration is optional on simulators or unsupported devices.
   }
 
   const playedAudio = await playNativeAlertSound();
-  const isBackground = AppState.currentState !== 'active';
+  const isBackground = AppState.currentState === 'background';
 
   if ((!playedAudio || isBackground) && options?.title && options?.body) {
     try {
@@ -159,13 +192,16 @@ export async function playIncomingJobAlert(options?: {
             title: options.title,
             body: options.body,
             sound: isStandalone ? 'new_job_alert.wav' : 'default',
+            ...(Platform.OS === 'ios' ? { interruptionLevel: 'active' as const } : {}),
             data: options.jobId ? { jobId: options.jobId } : {},
           },
           trigger: Platform.OS === 'android' ? { channelId: JOB_CALLS_CHANNEL_ID } : null,
         });
+        return true;
       }
     } catch {
       // Ignore when notifications permission or native module is unavailable.
     }
   }
+  return playedAudio;
 }

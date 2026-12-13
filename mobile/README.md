@@ -29,6 +29,40 @@ npx eas-cli build -p android --profile preview
 
 Download the finished `.apk` link from Expo onto your Android phone and install it.
 
+### Option 3: iOS Development, Testing & App Store Builds (Works from Windows via EAS Cloud)
+
+No Mac is required to build or distribute the iOS app:
+
+1. **Instant free preview on a real iPhone (Expo Go)**:
+   - Install **Expo Go** from the iOS App Store and join the same Wi-Fi as your PC.
+   - Run `npm run start --workspace=mobile` from the repo root and scan the QR code with the iPhone Camera app.
+   - Supports the full UI, free live OpenStreetMap/Leaflet maps, native Google Maps app handoff (`comgooglemaps://`), foreground call alert sound, and live GPS.
+
+2. **Full native iOS build for physical iPhones (Ad Hoc / Internal Preview — requires an Apple Developer account)**:
+
+   ```powershell
+   cd mobile
+   npx eas-cli login
+   npx eas-cli device:create
+   npx eas-cli build -p ios --profile preview
+   ```
+
+   EAS runs Xcode in Expo's macOS cloud, signs the `.ipa`, and gives you an installable link for registered iPhones (with full APNs background push sound `new_job_alert.wav` and background CoreLocation tracking).
+
+3. **iOS Simulator build (no Apple Developer account required — for testing on a Mac Simulator)**:
+
+   ```powershell
+   cd mobile
+   npx eas-cli build -p ios --profile ios-simulator
+   ```
+
+4. **TestFlight & App Store release**:
+   ```powershell
+   cd mobile
+   npx eas-cli build -p ios --profile production
+   npx eas-cli submit -p ios
+   ```
+
 Expo SDK 58, React Native, and Expo Router customer application with English and
 Bangla interfaces. Customers can sign in with email/password, add vehicles, request
 roadside help using foreground location, view requests, cancel open requests, and

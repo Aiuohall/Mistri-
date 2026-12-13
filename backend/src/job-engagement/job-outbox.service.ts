@@ -163,8 +163,9 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
       to: token,
       title: 'Mistri — New Roadside Call',
       body: `${summary.vehicleLabel} · ${summary.serviceType} / নতুন কাজের কল এসেছে`,
-      sound: 'default',
+      sound: 'new_job_alert.wav',
       priority: 'high',
+      badge: 1,
       channelId: 'job-calls',
       ttl: 1800,
       data: { jobId: requestId, kind: 'available' },
@@ -248,8 +249,9 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
                   body: isMechanicAssignment
                     ? 'A new roadside job has been assigned to you. / আপনার জন্য নতুন একটি কাজ নির্ধারিত হয়েছে।'
                     : 'You have a job update. / আপনার কাজের নতুন খবর আছে।',
-                  sound: 'default',
+                  sound: isMechanicAssignment ? 'new_job_alert.wav' : 'default',
                   priority: 'high',
+                  ...(isMechanicAssignment ? { badge: 1 } : {}),
                   channelId: isMechanicAssignment ? 'job-calls' : 'job-updates-v2',
                   ttl: 3600,
                   data: {

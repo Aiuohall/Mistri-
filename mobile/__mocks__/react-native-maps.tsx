@@ -12,3 +12,7 @@ export function Marker() {
 export function Circle() {
   return <View testID="mock-map-circle" />;
 }
+
+export function Polyline() {
+  return <View testID="mock-map-polyline" />;
+}

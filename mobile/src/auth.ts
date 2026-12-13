@@ -19,6 +19,10 @@ const validUrl = (value: string) => {
 };
 // Browser sessions remain in memory. Native refresh tokens use OS-protected storage.
 const memory = new Map<string, string>();
+const secureStoreOptions: SecureStore.SecureStoreOptions | undefined =
+  Platform.OS === 'ios' && typeof SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY === 'number'
+    ? { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }
+    : undefined;
 type StoredChunks = { prefix: string; count: number };
 function chunks(value: string | null): StoredChunks | null {
   return value?.startsWith('@chunks:') ? (JSON.parse(value.slice(8)) as StoredChunks) : null;
@@ -65,8 +69,13 @@ const storage =
             await SecureStore.setItemAsync(
               `${stored.prefix}.${i}`,
               characters.slice(i * 400, (i + 1) * 400).join(''),
+              secureStoreOptions,
             );
-          await SecureStore.setItemAsync(name, '@chunks:' + JSON.stringify(stored));
+          await SecureStore.setItemAsync(
+            name,
+            '@chunks:' + JSON.stringify(stored),
+            secureStoreOptions,
+          );
           await deleteChunks(previous);
         },
         removeItem: async (name: string) => {
