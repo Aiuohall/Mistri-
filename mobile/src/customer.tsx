@@ -20,6 +20,7 @@ import { useJobUpdate, useMechanicLiveLocation } from './job-updates';
 import {
   Button,
   Card,
+  ConfirmModal,
   Field,
   JobProgressStepper,
   Notice,
@@ -714,39 +715,36 @@ export function Customer({
               </>
             );
           })()}
-          {confirm && (
-            <Card style={customerStyles.confirmCard}>
-              <Text style={styles.cardTitle}>{c('customer.confirm_this_action')}</Text>
-              <View style={customerStyles.confirmActions}>
-                <Button
-                  title={c('customer.confirm')}
-                  variant="primary"
-                  disabled={busy}
-                  style={customerStyles.flexBtn}
-                  onPress={() =>
-                    void run(async () => {
-                      await api(
-                        '/service-requests/' +
-                          encodeURIComponent(confirm.id) +
-                          '/' +
-                          confirm.action,
-                        {},
-                      );
-                      setConfirm(null);
-                      await refresh();
-                    })
-                  }
-                />
-                <Button
-                  title={c('customer.go_back')}
-                  variant="secondary"
-                  disabled={busy}
-                  style={customerStyles.flexBtn}
-                  onPress={() => setConfirm(null)}
-                />
-              </View>
-            </Card>
-          )}
+          <ConfirmModal
+            visible={Boolean(confirm)}
+            title={c('customer.confirm_this_action')}
+            detail={
+              confirm
+                ? c(
+                    confirm.action === 'cancel'
+                      ? 'customer.cancel_request'
+                      : 'customer.confirm_cash_paid',
+                  )
+                : undefined
+            }
+            confirmLabel={c('customer.confirm')}
+            cancelLabel={c('customer.go_back')}
+            confirmVariant={confirm?.action === 'cancel' ? 'danger' : 'accent'}
+            disabled={busy}
+            onConfirm={() => {
+              if (!confirm) return;
+              const pending = confirm;
+              void run(async () => {
+                await api(
+                  '/service-requests/' + encodeURIComponent(pending.id) + '/' + pending.action,
+                  {},
+                );
+                setConfirm(null);
+                await refresh();
+              });
+            }}
+            onCancel={() => setConfirm(null)}
+          />
         </>
       )}
     </>
@@ -889,16 +887,5 @@ const customerStyles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '800',
-  },
-  confirmCard: {
-    borderColor: palette.primary,
-    borderWidth: 1.5,
-  },
-  confirmActions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  flexBtn: {
-    flex: 1,
   },
 });

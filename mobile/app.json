@@ -13,7 +13,14 @@
       "backgroundColor": "#163c32"
     },
     "ios": {
-      "bundleIdentifier": "com.aiuohall.mistri"
+      "bundleIdentifier": "com.aiuohall.mistri",
+      "buildNumber": "1",
+      "supportsTablet": false,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false,
+        "LSApplicationQueriesSchemes": ["comgooglemaps", "comgooglemaps-x-callback"],
+        "UIBackgroundModes": ["location", "remote-notification"]
+      }
     },
     "android": {
       "package": "com.aiuohall.mistri",

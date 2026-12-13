@@ -1,9 +1,51 @@
 import { useEffect, useMemo, useRef } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import MapView, { Circle, Marker, Polyline } from 'react-native-maps';
 import { WebView } from 'react-native-webview';
 import { openInGoogleMaps } from './google-maps';
 import { buildLeafletMapHtml, serializeLeafletState } from './leaflet-html';
-import type { MapProviderProps } from './types';
+import type { MapCoordinate, MapPin, MapProviderProps } from './types';
+
+function computeRegion(
+  center: MapCoordinate,
+  pins: MapPin[],
+  route?: { from: MapCoordinate; to: MapCoordinate },
+  radiusMeters?: number,
+) {
+  const points: MapCoordinate[] = [center, ...pins.map((p) => p.coordinate)];
+  if (route) {
+    points.push(route.from, route.to);
+  }
+  if (points.length >= 2) {
+    const lats = points.map((p) => p.latitude);
+    const lngs = points.map((p) => p.longitude);
+    const minLat = Math.min(...lats);
+    const maxLat = Math.max(...lats);
+    const minLng = Math.min(...lngs);
+    const maxLng = Math.max(...lngs);
+    return {
+      latitude: (minLat + maxLat) / 2,
+      longitude: (minLng + maxLng) / 2,
+      latitudeDelta: Math.max(0.012, (maxLat - minLat) * 1.8),
+      longitudeDelta: Math.max(0.012, (maxLng - minLng) * 1.8),
+    };
+  }
+  const delta = radiusMeters
+    ? Math.max(0.015, Math.min(0.4, (radiusMeters / 111_000) * 2.4))
+    : 0.012;
+  return {
+    latitude: center.latitude,
+    longitude: center.longitude,
+    latitudeDelta: delta,
+    longitudeDelta: delta,
+  };
+}
+
+function pinColor(kind?: MapPin['kind']): string {
+  if (kind === 'mechanic') return '#0F5C47';
+  if (kind === 'user') return '#1A73E8';
+  return '#E5482B';
+}
 
 export function MapProvider({
   center,
@@ -21,28 +63,32 @@ export function MapProvider({
 }: MapProviderProps) {
   const webViewRef = useRef<WebView<object> | null>(null);
   const loadedRef = useRef(false);
+  const useNativeIosMap = Platform.OS === 'ios';
 
   const initialHtml = useMemo(
     () =>
-      buildLeafletMapHtml({
-        center,
-        radiusMeters,
-        pins,
-        route,
-      }),
+      useNativeIosMap
+        ? ''
+        : buildLeafletMapHtml({
+            center,
+            radiusMeters,
+            pins,
+            route,
+          }),
     // Build initial HTML once so live location updates inject smoothly without reloading tiles.
     [],
   );
 
   useEffect(() => {
-    if (!loadedRef.current) return;
+    if (useNativeIosMap || !loadedRef.current) return;
     const payload = serializeLeafletState({ center, radiusMeters, pins, route });
     webViewRef.current?.injectJavaScript(
       `window.updateMistriMap && window.updateMistriMap(${payload}); true;`,
     );
-  }, [center, radiusMeters, pins, route]);
+  }, [useNativeIosMap, center, radiusMeters, pins, route]);
 
   const target = googleMapsTarget ?? center;
+  const region = computeRegion(center, pins, route, radiusMeters);
 
   return (
     <View accessibilityLabel={title} style={mapStyles.container}>
@@ -51,23 +97,56 @@ export function MapProvider({
         {liveStatus && <Text style={mapStyles.liveBadge}>{liveStatus}</Text>}
       </View>
       <View style={[mapStyles.mapWrap, { height }]}>
-        <WebView<object>
-          ref={webViewRef}
-          originWhitelist={['*']}
-          source={{ html: initialHtml, baseUrl: 'https://mistri.app/' }}
-          style={mapStyles.map}
-          javaScriptEnabled
-          domStorageEnabled
-          nestedScrollEnabled
-          scrollEnabled
-          onLoadEnd={() => {
-            loadedRef.current = true;
-            const payload = serializeLeafletState({ center, radiusMeters, pins, route });
-            webViewRef.current?.injectJavaScript(
-              `window.updateMistriMap && window.updateMistriMap(${payload}); true;`,
-            );
-          }}
-        />
+        {useNativeIosMap ? (
+          <MapView style={mapStyles.map} initialRegion={region} region={region}>
+            {radiusMeters && radiusMeters > 0 && (
+              <Circle
+                center={center}
+                radius={radiusMeters}
+                strokeColor="rgba(15, 92, 71, 0.75)"
+                fillColor="rgba(16, 185, 129, 0.14)"
+              />
+            )}
+            {route && (
+              <Polyline
+                coordinates={[route.from, route.to]}
+                strokeColor="#0F5C47"
+                strokeWidth={4}
+                lineDashPattern={[8, 6]}
+              />
+            )}
+            {pins.map((pin) => (
+              <Marker
+                key={pin.id}
+                coordinate={pin.coordinate}
+                title={pin.title}
+                description={pin.description}
+                pinColor={pinColor(pin.kind)}
+              />
+            ))}
+          </MapView>
+        ) : (
+          <WebView<object>
+            ref={webViewRef}
+            originWhitelist={['*']}
+            source={{ html: initialHtml, baseUrl: 'https://mistri.app/' }}
+            style={mapStyles.map}
+            javaScriptEnabled
+            domStorageEnabled
+            nestedScrollEnabled
+            scrollEnabled
+            bounces={false}
+            overScrollMode="never"
+            allowsBackForwardNavigationGestures={false}
+            onLoadEnd={() => {
+              loadedRef.current = true;
+              const payload = serializeLeafletState({ center, radiusMeters, pins, route });
+              webViewRef.current?.injectJavaScript(
+                `window.updateMistriMap && window.updateMistriMap(${payload}); true;`,
+              );
+            }}
+          />
+        )}
       </View>
       <View style={mapStyles.footer}>
         <Text style={mapStyles.coords}>

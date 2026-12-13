@@ -1,4 +1,4 @@
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import type { MapCoordinate } from './types';
 
 export function buildGoogleMapsUrl({
@@ -29,11 +29,51 @@ export function buildGoogleMapsUrl({
   return `https://www.google.com/maps/search/?${params.toString()}`;
 }
 
+export function buildIosGoogleMapsAppUrl({
+  destination,
+  origin,
+  mode = 'view',
+}: {
+  destination: MapCoordinate;
+  origin?: MapCoordinate;
+  mode?: 'view' | 'directions';
+}): string {
+  const dest = `${destination.latitude.toFixed(6)},${destination.longitude.toFixed(6)}`;
+  if (mode === 'directions') {
+    const params = new URLSearchParams({
+      daddr: dest,
+      directionsmode: 'driving',
+    });
+    if (origin) {
+      params.set('saddr', `${origin.latitude.toFixed(6)},${origin.longitude.toFixed(6)}`);
+    }
+    return `comgooglemaps://?${params.toString()}`;
+  }
+  const params = new URLSearchParams({
+    q: dest,
+    center: dest,
+    zoom: '16',
+  });
+  return `comgooglemaps://?${params.toString()}`;
+}
+
 export async function openInGoogleMaps(options: {
   destination: MapCoordinate;
   origin?: MapCoordinate;
   mode?: 'view' | 'directions';
 }): Promise<boolean> {
+  if (Platform.OS === 'ios') {
+    try {
+      const hasGoogleMapsApp = await Linking.canOpenURL('comgooglemaps://');
+      if (hasGoogleMapsApp) {
+        await Linking.openURL(buildIosGoogleMapsAppUrl(options));
+        return true;
+      }
+    } catch {
+      // Fall back to universal HTTPS Google Maps URL when custom scheme check is unavailable.
+    }
+  }
+
   const url = buildGoogleMapsUrl(options);
   try {
     await Linking.openURL(url);

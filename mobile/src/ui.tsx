@@ -1,5 +1,8 @@
-import type { PropsWithChildren, ReactNode } from 'react';
+import { useContext, type PropsWithChildren, type ReactNode } from 'react';
 import {
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,6 +13,7 @@ import {
   type TextInputProps,
   type ViewStyle,
 } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { RequestStatus } from './api';
 import { useAppLocale } from './i18n/app-locale';
 
@@ -153,13 +157,14 @@ export function SelectChip({
   );
 }
 
-export function Field({ label, ...props }: TextInputProps & { label: string }) {
+export function Field({ label, returnKeyType, ...props }: TextInputProps & { label: string }) {
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
         placeholderTextColor={palette.textMuted}
+        returnKeyType={returnKeyType ?? (props.multiline ? 'default' : 'done')}
         style={[styles.input, props.multiline && styles.inputMultiline]}
         {...props}
       />
@@ -168,14 +173,88 @@ export function Field({ label, ...props }: TextInputProps & { label: string }) {
 }
 
 export function Screen({ children }: PropsWithChildren) {
+  const insets = useContext(SafeAreaInsetsContext);
+  const topInset = insets ? insets.top : Platform.OS === 'ios' ? 44 : 16;
+  const contentStyle = [
+    styles.screen,
+    {
+      paddingTop: 12,
+      paddingBottom: insets ? Math.max(insets.bottom + 24, 36) : 40,
+      paddingLeft: Math.max(16, (insets?.left ?? 0) + 12),
+      paddingRight: Math.max(16, (insets?.right ?? 0) + 12),
+    },
+  ];
   return (
-    <ScrollView
-      style={styles.screenRoot}
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={styles.screen}
+    <KeyboardAvoidingView
+      style={[styles.screenRoot, { paddingTop: topInset }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
-      {children}
-    </ScrollView>
+      <ScrollView
+        style={styles.screenRoot}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        contentContainerStyle={contentStyle}
+      >
+        {children}
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+export function ConfirmModal({
+  visible,
+  title,
+  detail,
+  confirmLabel,
+  cancelLabel,
+  confirmVariant = 'primary',
+  disabled = false,
+  onConfirm,
+  onCancel,
+}: {
+  visible: boolean;
+  title: string;
+  detail?: string;
+  confirmLabel: string;
+  cancelLabel: string;
+  confirmVariant?: ButtonVariant;
+  disabled?: boolean;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  if (!visible) return null;
+  return (
+    <Modal
+      transparent
+      visible={visible}
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={disabled ? undefined : onCancel}
+    >
+      <View style={styles.modalBackdrop}>
+        <View style={styles.modalCard}>
+          <View style={styles.modalAccentBar} />
+          <Text style={styles.modalTitle}>{title}</Text>
+          {detail && <Text style={styles.modalDetail}>{detail}</Text>}
+          <View style={styles.modalActions}>
+            <Button
+              title={cancelLabel}
+              variant="secondary"
+              disabled={disabled}
+              style={styles.modalBtn}
+              onPress={onCancel}
+            />
+            <Button
+              title={confirmLabel}
+              variant={confirmVariant}
+              disabled={disabled}
+              style={styles.modalBtn}
+              onPress={onConfirm}
+            />
+          </View>
+        </View>
+      </View>
+    </Modal>
   );
 }
 
@@ -577,5 +656,54 @@ export const styles = StyleSheet.create({
   stepperLabelActive: {
     color: palette.primary,
     fontWeight: '700',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  modalCard: {
+    width: '100%',
+    maxWidth: 380,
+    backgroundColor: palette.surface,
+    borderRadius: 24,
+    padding: 22,
+    gap: 14,
+    borderWidth: 1,
+    borderColor: palette.border,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.2,
+    shadowRadius: 24,
+    elevation: 8,
+  },
+  modalAccentBar: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: palette.accent,
+    alignSelf: 'center',
+  },
+  modalTitle: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: palette.text,
+    textAlign: 'center',
+  },
+  modalDetail: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: palette.textMuted,
+    textAlign: 'center',
+  },
+  modalActions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 4,
+  },
+  modalBtn: {
+    flex: 1,
   },
 });
