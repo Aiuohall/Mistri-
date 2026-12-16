@@ -15,6 +15,8 @@ import {
 jest.mock('../src/alert-sound', () => ({
   playIncomingJobAlert: jest.fn().mockResolvedValue(undefined),
   preloadIncomingJobAlert: jest.fn().mockResolvedValue(null),
+  stopIncomingJobAlert: jest.fn(),
+  playMessageNotification: jest.fn().mockResolvedValue(true),
   ensureNotificationChannels: jest.fn().mockResolvedValue(undefined),
 }));
 

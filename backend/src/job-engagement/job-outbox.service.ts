@@ -24,6 +24,7 @@ interface Delivery {
   attempts: number;
   receipt_id: string | null;
   generation: Date;
+  kind?: string;
   request_status?: string;
   is_mechanic_recipient?: boolean;
 }
@@ -92,12 +93,12 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
         if (event.notify) {
           await db.query(
             `
-            INSERT INTO job_push_deliveries(event_id, request_id, recipient_id, token, generation)
-            SELECT $1, $2, $3, token, updated_at FROM push_installations
+            INSERT INTO job_push_deliveries(event_id, request_id, recipient_id, token, generation, kind)
+            SELECT $1, $2, $3, token, updated_at, $4 FROM push_installations
             WHERE user_id = $3 AND last_seen_at > now() - interval '7 days'
             ON CONFLICT (event_id, token) DO NOTHING
           `,
-            [event.id, event.request_id, event.recipient_id],
+            [event.id, event.request_id, event.recipient_id, event.kind],
           );
         }
         await db.query('DELETE FROM job_outbox WHERE id = $1', [event.id]);
@@ -166,7 +167,7 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
       sound: 'new_job_alert.wav',
       priority: 'high',
       badge: 1,
-      channelId: 'job-calls',
+      channelId: 'job-calls-v2',
       ttl: 1800,
       data: { jobId: requestId, kind: 'available' },
     }));
@@ -228,8 +229,11 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
   private async sendOrReadReceipt(delivery: Delivery): Promise<ExpoResult | undefined> {
     const receipt = delivery.receipt_id;
     const accessToken = process.env.EXPO_PUSH_ACCESS_TOKEN;
+    const isMessage = delivery.kind === 'message';
     const isMechanicAssignment =
-      delivery.is_mechanic_recipient === true && delivery.request_status === 'assigned';
+      !isMessage &&
+      delivery.is_mechanic_recipient === true &&
+      delivery.request_status === 'assigned';
     const response = await fetch(
       'https://exp.host/--/api/v2/push/' + (receipt ? 'getReceipts' : 'send'),
       {
@@ -245,18 +249,32 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
             : [
                 {
                   to: delivery.token,
-                  title: isMechanicAssignment ? 'Mistri — New Job Assigned' : 'Mistri',
-                  body: isMechanicAssignment
-                    ? 'A new roadside job has been assigned to you. / আপনার জন্য নতুন একটি কাজ নির্ধারিত হয়েছে।'
-                    : 'You have a job update. / আপনার কাজের নতুন খবর আছে।',
+                  title: isMessage
+                    ? 'Mistri — New Message'
+                    : isMechanicAssignment
+                      ? 'Mistri — New Job Assigned'
+                      : 'Mistri',
+                  body: isMessage
+                    ? 'You received a new chat message. / আপনার নতুন বার্তা এসেছে।'
+                    : isMechanicAssignment
+                      ? 'A new roadside job has been assigned to you. / আপনার জন্য নতুন একটি কাজ নির্ধারিত হয়েছে।'
+                      : 'You have a job update. / আপনার কাজের নতুন খবর আছে।',
                   sound: isMechanicAssignment ? 'new_job_alert.wav' : 'default',
                   priority: 'high',
-                  ...(isMechanicAssignment ? { badge: 1 } : {}),
-                  channelId: isMechanicAssignment ? 'job-calls' : 'job-updates-v2',
+                  ...(isMechanicAssignment || isMessage ? { badge: 1 } : {}),
+                  channelId: isMessage
+                    ? 'job-messages'
+                    : isMechanicAssignment
+                      ? 'job-calls-v2'
+                      : 'job-updates-v2',
                   ttl: 3600,
                   data: {
                     jobId: delivery.request_id,
-                    ...(isMechanicAssignment ? { kind: 'assigned' } : {}),
+                    ...(isMessage
+                      ? { kind: 'message' }
+                      : isMechanicAssignment
+                        ? { kind: 'assigned' }
+                        : {}),
                   },
                 },
               ],

@@ -72,7 +72,7 @@ const headerStyles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 12,
-    backgroundColor: '#163C32',
+    backgroundColor: '#0B251E',
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',

@@ -18,6 +18,15 @@ export class MechanicProfile {
   @Column({ name: 'service_types', type: 'text', array: true, default: () => "'{}'" })
   serviceTypes!: string[];
 
+  @Column({ name: 'workshop_address', type: 'varchar', length: 240, nullable: true })
+  workshopAddress?: string | null;
+
+  @Column({ name: 'national_id', type: 'varchar', length: 60, nullable: true })
+  nationalId?: string | null;
+
+  @Column({ name: 'experience_years', type: 'integer', nullable: true })
+  experienceYears?: number | null;
+
   @Column({ name: 'is_online', type: 'boolean', default: false })
   isOnline!: boolean;
 

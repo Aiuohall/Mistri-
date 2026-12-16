@@ -16,6 +16,7 @@ import { AddSettlement1763650000000 } from './migrations/1763650000000-add-settl
 import { PreserveWalletTopups1763660000000 } from './migrations/1763660000000-preserve-wallet-topups';
 import { AddOperations1763670000000 } from './migrations/1763670000000-add-operations';
 import { NotifyMechanicOnAssignment1763680000000 } from './migrations/1763680000000-notify-mechanic-on-assignment';
+import { AddUserOnboardingProfiles1763690000000 } from './migrations/1763690000000-add-user-onboarding-profiles';
 
 loadEnvironment();
 
@@ -39,6 +40,7 @@ export const appDataSource = new DataSource({
     PreserveWalletTopups1763660000000,
     AddOperations1763670000000,
     NotifyMechanicOnAssignment1763680000000,
+    AddUserOnboardingProfiles1763690000000,
   ],
   migrationsTableName: 'typeorm_migrations',
   synchronize: false,

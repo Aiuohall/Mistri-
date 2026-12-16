@@ -132,6 +132,53 @@ export function TabPill({
   );
 }
 
+export type BottomNavItem = {
+  key: string;
+  icon: string;
+  title: string;
+  active: boolean;
+  badgeCount?: number;
+  onPress: () => void;
+};
+
+export function BottomNav({ items }: { items: BottomNavItem[] }) {
+  return (
+    <View style={styles.bottomNav}>
+      {items.map((item) => (
+        <Pressable
+          key={item.key}
+          accessibilityRole="button"
+          accessibilityLabel={item.title}
+          accessibilityState={{ selected: item.active }}
+          onPress={item.onPress}
+          style={({ pressed }) => [
+            styles.bottomNavItem,
+            item.active && styles.bottomNavItemActive,
+            pressed && styles.buttonPressed,
+          ]}
+        >
+          <View style={styles.bottomNavIconWrap}>
+            <Text style={styles.bottomNavIcon}>{item.icon}</Text>
+            {item.badgeCount !== undefined && item.badgeCount > 0 && (
+              <View style={styles.bottomNavBadge}>
+                <Text style={styles.bottomNavBadgeText}>
+                  {item.badgeCount > 9 ? '9+' : item.badgeCount}
+                </Text>
+              </View>
+            )}
+          </View>
+          <Text
+            numberOfLines={1}
+            style={[styles.bottomNavLabel, item.active && styles.bottomNavLabelActive]}
+          >
+            {item.title}
+          </Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 export function SelectChip({
   title,
   selected,
@@ -491,6 +538,69 @@ export const styles = StyleSheet.create({
   },
   tabPillTextActive: {
     color: '#FFFFFF',
+  },
+  bottomNav: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    justifyContent: 'space-between',
+    gap: 6,
+    backgroundColor: palette.surface,
+    borderRadius: 18,
+    borderWidth: 1,
+    borderColor: palette.border,
+    padding: 6,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 12,
+    elevation: 3,
+  },
+  bottomNavItem: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+    borderRadius: 13,
+    gap: 3,
+  },
+  bottomNavItemActive: {
+    backgroundColor: palette.accentSoft,
+  },
+  bottomNavIconWrap: {
+    position: 'relative',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bottomNavIcon: {
+    fontSize: 18,
+  },
+  bottomNavBadge: {
+    position: 'absolute',
+    top: -5,
+    right: -11,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: palette.danger,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  bottomNavBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  bottomNavLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: palette.textMuted,
+    textAlign: 'center',
+  },
+  bottomNavLabelActive: {
+    color: palette.primary,
+    fontWeight: '800',
   },
   chipRow: {
     flexDirection: 'row',

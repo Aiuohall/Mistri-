@@ -18,6 +18,7 @@ import { JobConversation, JobReview } from './job-engagement';
 import { JobPricing } from './settlement';
 import { useJobUpdate, useMechanicLiveLocation } from './job-updates';
 import {
+  BottomNav,
   Button,
   Card,
   ConfirmModal,
@@ -27,7 +28,6 @@ import {
   SectionTitle,
   SelectChip,
   StatusBadge,
-  TabPill,
   palette,
   styles,
   useCopy,
@@ -130,6 +130,8 @@ export function Customer({
   const [point, setPoint] = useState<{ latitude: number; longitude: number } | null>(null);
   const [locationError, setLocationError] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
+  const [autoOpenChatJobId, setAutoOpenChatJobId] = useState<string | null>(null);
+  const [messageAlertJobId, setMessageAlertJobId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; action: string } | null>(null);
   const locationAttempt = useRef(0);
   const { coordinate: liveNearbyCoord } = useLiveLocation(tab === 'nearby' && Boolean(nearbyPoint));
@@ -181,8 +183,11 @@ export function Customer({
     },
     [api],
   );
-  useJobUpdate(({ jobId, open }) => {
+  useJobUpdate(({ jobId, open, kind }) => {
     const current = ++updateAttempt.current;
+    if (kind === 'message' && jobId) {
+      setMessageAlertJobId(jobId);
+    }
     void api('/service-requests/mine')
       .then((result) => {
         if (current !== updateAttempt.current) return;
@@ -191,6 +196,7 @@ export function Customer({
         if (open && jobId && updated.some((job) => job.id === jobId)) {
           changeTab('jobs');
           setDetail(jobId);
+          if (kind === 'message') setAutoOpenChatJobId(jobId);
         }
       })
       .catch(() => undefined);
@@ -279,35 +285,78 @@ export function Customer({
     c('ui.step_done'),
   ];
 
+  const activeJobCount = jobs.filter((job) => !isHistoryJob(job)).length;
+
   return (
     <>
-      <View style={styles.tabRow}>
-        <TabPill
-          title={c('customer.my_requests')}
-          active={tab === 'jobs'}
-          onPress={() => changeTab('jobs')}
-        />
-        <TabPill
-          title={c('customer.request_help')}
-          active={tab === 'request'}
-          onPress={() => changeTab('request')}
-        />
-        <TabPill
-          title={c('customer.nearby_mechanics')}
-          active={tab === 'nearby'}
-          onPress={() => changeTab('nearby')}
-        />
-        <TabPill
-          title={c('customer.add_vehicle')}
-          active={tab === 'vehicle'}
-          onPress={() => changeTab('vehicle')}
-        />
-        <TabPill
-          title={c('history.tab')}
-          active={tab === 'history'}
-          onPress={() => changeTab('history')}
-        />
-      </View>
+      <BottomNav
+        items={[
+          {
+            key: 'jobs',
+            icon: '📋',
+            title: c('customer.my_requests'),
+            active: tab === 'jobs',
+            badgeCount: activeJobCount,
+            onPress: () => changeTab('jobs'),
+          },
+          {
+            key: 'request',
+            icon: '🆘',
+            title: c('customer.request_help'),
+            active: tab === 'request',
+            onPress: () => changeTab('request'),
+          },
+          {
+            key: 'nearby',
+            icon: '📍',
+            title: c('customer.nearby_mechanics'),
+            active: tab === 'nearby',
+            onPress: () => changeTab('nearby'),
+          },
+          {
+            key: 'vehicle',
+            icon: '🚗',
+            title: c('customer.add_vehicle'),
+            active: tab === 'vehicle',
+            onPress: () => changeTab('vehicle'),
+          },
+          {
+            key: 'history',
+            icon: '🕒',
+            title: c('history.tab'),
+            active: tab === 'history',
+            onPress: () => changeTab('history'),
+          },
+        ]}
+      />
+
+      {messageAlertJobId && (
+        <View accessibilityRole="alert" style={customerStyles.messageBanner}>
+          <Text style={customerStyles.messageBannerText}>
+            💬 {c('engagement.new_message_banner')}
+          </Text>
+          <View style={customerStyles.messageBannerActions}>
+            <Button
+              title={c('engagement.open_new_message')}
+              variant="accent"
+              size="sm"
+              onPress={() => {
+                const targetId = messageAlertJobId;
+                setMessageAlertJobId(null);
+                changeTab('jobs');
+                setDetail(targetId);
+                setAutoOpenChatJobId(targetId);
+              }}
+            />
+            <Button
+              title="✕"
+              variant="secondary"
+              size="sm"
+              onPress={() => setMessageAlertJobId(null)}
+            />
+          </View>
+        </View>
+      )}
 
       {(loading || busy) && (
         <View style={customerStyles.loadingPill}>
@@ -602,6 +651,31 @@ export function Customer({
 
       {(tab === 'jobs' || tab === 'history') && (
         <>
+          {tab === 'jobs' && (
+            <Card style={customerStyles.heroCard}>
+              <Text style={customerStyles.heroTitle}>{c('ui.hero_need_help_title')}</Text>
+              <Text style={customerStyles.heroSubtitle}>{c('ui.hero_need_help_subtitle')}</Text>
+              <View style={styles.chipRow}>
+                {QUICK_ISSUES.map((item) => (
+                  <SelectChip
+                    key={item.value}
+                    title={c(item.key)}
+                    selected={false}
+                    onPress={() => {
+                      setService(item.value);
+                      changeTab('request');
+                    }}
+                  />
+                ))}
+              </View>
+              <Button
+                title={c('ui.call_national_sos')}
+                variant="dangerOutline"
+                size="sm"
+                onPress={() => void Linking.openURL('tel:999').catch(() => undefined)}
+              />
+            </Card>
+          )}
           <SectionTitle
             title={c(tab === 'history' ? 'history.heading' : 'customer.my_requests')}
             right={
@@ -684,7 +758,13 @@ export function Customer({
                           )}
                           <CustomerActiveJobMap job={j} />
                           {j.mechanic && (
-                            <JobConversation key={j.id} job={j} api={api} userId={userId} />
+                            <JobConversation
+                              key={j.id}
+                              job={j}
+                              api={api}
+                              userId={userId}
+                              autoOpen={autoOpenChatJobId === j.id}
+                            />
                           )}
                           {j.priced && <JobPricing job={j} api={api} role="customer" />}
                           {(j.status === 'completed' || j.status === 'paid') && (
@@ -887,5 +967,43 @@ const customerStyles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '800',
+  },
+  heroCard: {
+    backgroundColor: '#0B251E',
+    borderColor: '#164E3E',
+    gap: 10,
+  },
+  heroTitle: {
+    fontSize: 19,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  heroSubtitle: {
+    fontSize: 13,
+    color: '#A7F3D0',
+    lineHeight: 19,
+  },
+  messageBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: palette.infoSoft,
+    borderWidth: 1,
+    borderColor: palette.infoBorder,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  messageBannerText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: palette.infoText,
+  },
+  messageBannerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
 });

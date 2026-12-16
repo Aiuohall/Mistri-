@@ -77,10 +77,18 @@ export class OperationsService {
       if (mechanics)
         return page(
           await tx.query<{ id: string }[]>(
-            `SELECT user_id AS id,display_name AS title,verification AS status,verification_version AS version,
-          array_to_string(service_types,', ') AS detail,
-          (SELECT reason FROM operations_audit WHERE subject_id=user_id AND scope='verification' ORDER BY id DESC LIMIT 1) AS last_reason FROM mechanics
-          WHERE verification=$1 AND ($2::uuid IS NULL OR user_id>$2) ORDER BY user_id LIMIT 26`,
+            `SELECT m.user_id AS id,m.display_name AS title,m.verification AS status,m.verification_version AS version,
+          concat_ws(' · ',
+            nullif(array_to_string(m.service_types,', '), ''),
+            nullif(u.full_name, ''),
+            nullif(u.phone, ''),
+            nullif(m.workshop_address, ''),
+            CASE WHEN m.national_id IS NOT NULL AND m.national_id <> '' THEN concat('ID: ', m.national_id) END,
+            CASE WHEN m.experience_years IS NOT NULL THEN concat(m.experience_years, ' yrs exp') END
+          ) AS detail,
+          (SELECT reason FROM operations_audit WHERE subject_id=m.user_id AND scope='verification' ORDER BY id DESC LIMIT 1) AS last_reason
+          FROM mechanics m JOIN users u ON u.id=m.user_id
+          WHERE m.verification=$1 AND ($2::uuid IS NULL OR m.user_id>$2) ORDER BY m.user_id LIMIT 26`,
             [status, after ?? null],
           ),
         );

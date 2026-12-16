@@ -3,10 +3,16 @@ import type { PropsWithChildren } from 'react';
 import { AppState } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
 import { isValidCoordinate } from './api';
+import { playMessageNotification } from './alert-sound';
 import { apiUrl } from './auth';
 import { watchPushResponses } from './push-installation';
 
-export type JobUpdateEvent = { jobId?: string; open?: boolean; kind?: 'changed' | 'assigned' };
+export type JobUpdateEvent = {
+  jobId?: string;
+  open?: boolean;
+  kind?: 'changed' | 'assigned' | 'message';
+  receivedAt?: number;
+};
 
 export type AvailableJobAlert = {
   jobId: string;
@@ -61,7 +67,16 @@ export function JobUpdates({ token, children }: PropsWithChildren<{ token: strin
         typeof data.jobId === 'string' &&
         jobIdPattern.test(data.jobId)
       ) {
-        setUpdate({ jobId: data.jobId, kind: 'changed' });
+        const rawKind = 'kind' in data ? data.kind : undefined;
+        const kind = rawKind === 'message' ? 'message' : 'changed';
+        setUpdate({ jobId: data.jobId, kind, receivedAt: Date.now() });
+        if (kind === 'message') {
+          void playMessageNotification({
+            title: 'Mistri — New Message',
+            body: 'You received a new job chat message.',
+            jobId: data.jobId,
+          });
+        }
       }
     });
     socket.on('job:assigned', (data: unknown) => {
