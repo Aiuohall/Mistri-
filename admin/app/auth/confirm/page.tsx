@@ -47,12 +47,14 @@ export default async function ConfirmEmailPage({ searchParams }: { searchParams:
       <header>
         <div className="bar">
           <a className="brand" href="/">
+            <img className="brand-logo" src="/logo.png" alt="" width={32} height={32} />
             Mistri <span>Account</span>
           </a>
         </div>
       </header>
       <main>
         <section className="signin">
+          <img className="signin-logo" src="/logo.png" alt="Mistri" width={52} height={52} />
           <p className="kicker">Email confirmation</p>
           {status === 'verified' ? (
             <>

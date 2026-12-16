@@ -24,6 +24,7 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
       <header>
         <div className="bar">
           <a className="brand" href="/">
+            <img className="brand-logo" src="/logo.png" alt="" width={32} height={32} />
             Mistri <span>Operations</span>
           </a>
         </div>
