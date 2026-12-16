@@ -7,6 +7,7 @@ import { ensureNotificationChannels } from './alert-sound';
 
 type Api = ReturnType<typeof createApi>;
 const storageKey = 'mistri.push-installation';
+const localPrefKey = 'mistri.local-notifications';
 const secureStoreOptions: SecureStore.SecureStoreOptions | undefined =
   Platform.OS === 'ios' && typeof SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY === 'number'
     ? { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }
@@ -23,11 +24,15 @@ async function storedToken(userId: string): Promise<string | null> {
   return stored?.startsWith(prefix) ? stored.slice(prefix.length) : null;
 }
 
+async function isLocalEnabled(userId: string): Promise<boolean> {
+  if (!supportsPush) return false;
+  const stored = await SecureStore.getItemAsync(localPrefKey).catch(() => null);
+  return stored === userId + ':on';
+}
+
 export function enablePush(api: Api, userId: string) {
   registration ??= (async () => {
     if (!supportsPush) return false;
-    const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
-    if (typeof projectId !== 'string') return false;
 
     const notifications = await import('expo-notifications');
     await ensureNotificationChannels();
@@ -43,12 +48,26 @@ export function enablePush(api: Api, userId: string) {
         });
     if (!permission.granted) return false;
 
-    const token = (await notifications.getExpoPushTokenAsync({ projectId })).data;
-    const previous = await storedToken(userId);
-    if (previous && previous !== token)
-      await api('/push/installations/revoke', { token: previous });
-    await SecureStore.setItemAsync(storageKey, userId + ':' + token, secureStoreOptions);
-    await api('/push/installations', { token }, 'PUT');
+    // Local device notifications, 12s call alert audio, and live chat notifications
+    // work immediately once OS notification permission is granted.
+    await SecureStore.setItemAsync(localPrefKey, userId + ':on', secureStoreOptions);
+
+    // Best-effort remote push token registration (requires Firebase google-services.json on Android).
+    const projectId = Constants.easConfig?.projectId ?? Constants.expoConfig?.extra?.eas?.projectId;
+    if (typeof projectId === 'string') {
+      try {
+        const token = (await notifications.getExpoPushTokenAsync({ projectId })).data;
+        const previous = await storedToken(userId);
+        if (previous && previous !== token) {
+          await api('/push/installations/revoke', { token: previous }).catch(() => undefined);
+        }
+        await SecureStore.setItemAsync(storageKey, userId + ':' + token, secureStoreOptions);
+        await api('/push/installations', { token }, 'PUT');
+      } catch {
+        // Keep local notifications enabled even when FCM/APNs credentials aren't configured yet.
+      }
+    }
+
     return true;
   })().finally(() => {
     registration = undefined;
@@ -58,14 +77,16 @@ export function enablePush(api: Api, userId: string) {
 
 export async function refreshPush(api: Api, userId: string) {
   await ensureNotificationChannels();
-  const token = await storedToken(userId);
-  if (!token) return false;
+  const [token, localOn] = await Promise.all([storedToken(userId), isLocalEnabled(userId)]);
+  if (!token && !localOn) return false;
   const notifications = await import('expo-notifications');
   if (!(await notifications.getPermissionsAsync()).granted) {
     await disablePush(api, userId);
     return false;
   }
-  await api('/push/installations', { token }, 'PUT');
+  if (token) {
+    await api('/push/installations', { token }, 'PUT').catch(() => undefined);
+  }
   return true;
 }
 
@@ -101,9 +122,10 @@ export function watchPushToken(api: Api, userId: string) {
 export async function disablePush(api: Api, userId: string) {
   if (registration) await registration.catch(() => undefined);
   const token = await storedToken(userId);
+  await SecureStore.deleteItemAsync(localPrefKey).catch(() => undefined);
   if (!token) return;
-  await api('/push/installations/revoke', { token });
-  await SecureStore.deleteItemAsync(storageKey);
+  await api('/push/installations/revoke', { token }).catch(() => undefined);
+  await SecureStore.deleteItemAsync(storageKey).catch(() => undefined);
 }
 
 export function watchPushResponses(onOpen: (jobId: string) => void) {
