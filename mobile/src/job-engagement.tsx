@@ -19,9 +19,19 @@ function isMessage(value: unknown): value is Message {
   );
 }
 
-export function JobConversation({ job, api, userId }: { job: Job; api: Api; userId?: string }) {
+export function JobConversation({
+  job,
+  api,
+  userId,
+  autoOpen = false,
+}: {
+  job: Job;
+  api: Api;
+  userId?: string;
+  autoOpen?: boolean;
+}) {
   const c = useCopy();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(autoOpen);
   const [items, setItems] = useState<Message[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const [body, setBody] = useState('');
@@ -69,6 +79,9 @@ export function JobConversation({ job, api, userId }: { job: Job; api: Api; user
     [api, path],
   );
 
+  useEffect(() => {
+    if (autoOpen) setOpen(true);
+  }, [autoOpen]);
   useEffect(() => {
     if (open) void load();
     return () => {
