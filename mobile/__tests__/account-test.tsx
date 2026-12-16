@@ -9,11 +9,14 @@ import { Mechanic } from '../src/mechanic';
 
 jest.mock('../src/auth', () => ({
   apiUrl: 'https://api.example.com',
+  authRedirectUrl: 'https://mistri.aiuohall.dev/auth/confirm',
+  resetRedirectUrl: 'https://mistri.aiuohall.dev/reset-password',
   auth: {
     auth: {
       getSession: jest.fn(),
       onAuthStateChange: jest.fn(),
       resetPasswordForEmail: jest.fn(),
+      resend: jest.fn(),
       signInWithPassword: jest.fn(),
       signUp: jest.fn(),
       signOut: jest.fn(),
@@ -54,6 +57,11 @@ beforeEach(() => {
     .mocked(client.resetPasswordForEmail)
     .mockResolvedValue({ data: {}, error: null } as Awaited<
       ReturnType<typeof client.resetPasswordForEmail>
+    >);
+  jest
+    .mocked(client.resend)
+    .mockResolvedValue({ data: {}, error: null } as unknown as Awaited<
+      ReturnType<typeof client.resend>
     >);
   jest.mocked(client.onAuthStateChange).mockImplementation((callback) => {
     sessionChanged = callback;
@@ -139,7 +147,9 @@ it('sends a password reset email from the sign-in screen', async () => {
       ui.getByText('If an account exists for that email, a password reset link has been sent.'),
     ).toBeOnTheScreen(),
   );
-  expect(client.resetPasswordForEmail).toHaveBeenCalledWith('driver@example.com');
+  expect(client.resetPasswordForEmail).toHaveBeenCalledWith('driver@example.com', {
+    redirectTo: 'https://mistri.aiuohall.dev/reset-password',
+  });
 });
 
 it('keeps Sign in and Create account enabled before typing and navigates cleanly to sign-up', async () => {
@@ -177,7 +187,56 @@ it('keeps Sign in and Create account enabled before typing and navigates cleanly
   expect(client.signUp).toHaveBeenCalledWith({
     email: 'newdriver@example.com',
     password: 'StrongPass123',
+    options: { emailRedirectTo: 'https://mistri.aiuohall.dev/auth/confirm' },
   });
+});
+
+it('guides a newly verified user through Customer vs Mechanic onboarding', async () => {
+  fetchMock
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ role: 'customer', onboardingCompleted: false }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        id: 'customer-1',
+        email: 'mech@example.com',
+        phone: '+8801712345678',
+        fullName: 'Rahim Mia',
+        cityArea: 'Mohammadpur, Dhaka',
+        role: 'mechanic',
+        onboardingCompleted: true,
+        walletSandbox: false,
+      }),
+    });
+
+  const ui = await account();
+  await waitFor(() => expect(ui.getByText('Set up your Mistri account')).toBeOnTheScreen());
+  await fireEvent.press(ui.getByRole('button', { name: /I am a Mechanic/ }));
+  await fireEvent.press(ui.getByRole('button', { name: 'Continue' }));
+
+  await waitFor(() => expect(ui.getByText('Mechanic verification info')).toBeOnTheScreen());
+  await fireEvent.changeText(ui.getByLabelText('Full name'), 'Rahim Mia');
+  await fireEvent.changeText(ui.getByLabelText('Mobile number (e.g. 017XXXXXXXX)'), '01712345678');
+  await fireEvent.changeText(
+    ui.getByLabelText('City / Area (e.g. Dhanmondi, Dhaka)'),
+    'Mohammadpur, Dhaka',
+  );
+  await fireEvent.changeText(ui.getByLabelText('Display or garage name'), 'Rahim Auto Care');
+  await fireEvent.changeText(
+    ui.getByLabelText('Workshop / Garage full address'),
+    'Road 4, Bosila, Mohammadpur',
+  );
+  await fireEvent.changeText(ui.getByLabelText('NID or Trade License number'), '1994261234567');
+  await fireEvent.changeText(ui.getByLabelText('Years of experience'), '6');
+  await fireEvent.press(ui.getByRole('button', { name: 'Submit for approval' }));
+
+  await waitFor(() => expect(ui.getByText('Mechanic area')).toBeOnTheScreen());
+  expect(fetchMock).toHaveBeenCalledWith(
+    'https://api.example.com/auth/onboarding',
+    expect.objectContaining({ method: 'POST' }),
+  );
 });
 
 it('recovers automatically when /auth/me hits a cold-start 503 on first open', async () => {

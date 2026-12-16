@@ -1,6 +1,11 @@
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Linking, Platform, Text } from 'react-native';
 import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
+import {
+  ALERT_MIN_DURATION_MS,
+  JOB_CALLS_CHANNEL_ID,
+  JOB_MESSAGES_CHANNEL_ID,
+} from '../src/alert-sound';
 import { AppLocaleProvider } from '../src/i18n/app-locale';
 import {
   buildGoogleMapsUrl,
@@ -142,5 +147,11 @@ describe('zero-cost maps and Google Maps redirect', () => {
     expect(html).toContain('server.arcgisonline.com');
     expect(html).not.toContain('cartocdn.com');
     expect(html).toContain('window.updateMistriMap');
+  });
+
+  it('configures at least a 10-second mechanic job alert duration and dedicated chat channel', () => {
+    expect(ALERT_MIN_DURATION_MS).toBeGreaterThanOrEqual(10_000);
+    expect(JOB_CALLS_CHANNEL_ID).toBe('job-calls-v2');
+    expect(JOB_MESSAGES_CHANNEL_ID).toBe('job-messages');
   });
 });
