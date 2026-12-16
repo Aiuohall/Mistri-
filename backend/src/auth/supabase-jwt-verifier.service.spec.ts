@@ -26,7 +26,9 @@ function createVerifier(): {
 
       return values[key as keyof typeof values];
     }),
-    get: jest.fn(() => 'sb_publishable_test'),
+    get: jest.fn((key: keyof EnvironmentVariables) =>
+      key === 'SUPABASE_SERVICE_ROLE_KEY' ? 'sb_secret_test' : 'sb_publishable_test',
+    ),
   } as unknown as ConfigService<EnvironmentVariables, true>;
   const verifier = new SupabaseJwtVerifier(config);
   const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -114,6 +116,42 @@ describe('SupabaseJwtVerifier', () => {
       await expect(verifier.verifyAccessToken(token)).resolves.toEqual({ id: userId });
       await expect(verifier.verifyAccessToken(token)).rejects.toBeInstanceOf(UnauthorizedException);
       await expect(verifier.verifyAccessToken(token)).rejects.toBeInstanceOf(UnauthorizedException);
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
+  it('rejects deleted or revoked Supabase users during active-user checks', async () => {
+    const { verifier } = createVerifier();
+    const fetcher = jest.spyOn(globalThis, 'fetch');
+    try {
+      fetcher
+        .mockResolvedValueOnce(Response.json({ id: userId }))
+        .mockResolvedValueOnce(new Response(null, { status: 401 }))
+        .mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+      await expect(verifier.assertActiveAuthUser('tok', userId)).resolves.toBeUndefined();
+      await expect(verifier.assertActiveAuthUser('tok', userId)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      await expect(verifier.assertActiveAuthUser('tok', userId)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
+  it('deletes users from Supabase Auth via admin API when service role key is configured', async () => {
+    const { verifier } = createVerifier();
+    const fetcher = jest.spyOn(globalThis, 'fetch');
+    try {
+      fetcher.mockResolvedValueOnce(new Response(null, { status: 200 }));
+      await expect(verifier.deleteAuthUser(userId)).resolves.toBe(true);
+      expect(fetcher).toHaveBeenCalledWith(
+        `https://example.supabase.co/auth/v1/admin/users/${userId}`,
+        expect.objectContaining({ method: 'DELETE' }),
+      );
     } finally {
       fetcher.mockRestore();
     }
