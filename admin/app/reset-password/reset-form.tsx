@@ -1,26 +1,38 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { completePasswordReset } from '../actions';
 
 export function ResetForm({
   initialTokenHash,
   notice,
+  updated,
 }: {
   initialTokenHash: string;
   notice: string | null;
+  updated: boolean;
 }) {
   const [accessToken, setAccessToken] = useState('');
   const [tokenHash, setTokenHash] = useState(initialTokenHash);
-  const [ready, setReady] = useState(Boolean(initialTokenHash));
+  const [ready, setReady] = useState(Boolean(initialTokenHash) || updated);
+  const [hashError, setHashError] = useState(false);
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [clientNotice, setClientNotice] = useState<string | null>(null);
 
   useEffect(() => {
+    if (updated) {
+      setReady(true);
+      return;
+    }
     const hash = window.location.hash.startsWith('#') ? window.location.hash.slice(1) : '';
     if (hash) {
       const params = new URLSearchParams(hash);
       const token = params.get('access_token');
-      const type = params.get('type');
-      if (token && type === 'recovery') {
+      const type = (params.get('type') ?? '').trim().toLowerCase();
+      if (params.get('error') || params.get('error_description')) {
+        setHashError(true);
+      } else if (token && (!type || type === 'recovery')) {
         setAccessToken(token);
       }
       window.history.replaceState(null, '', '/reset-password');
@@ -29,17 +41,56 @@ export function ResetForm({
       window.history.replaceState(null, '', '/reset-password');
     }
     setReady(true);
-  }, [initialTokenHash]);
+  }, [initialTokenHash, updated]);
 
-  const hasToken = Boolean(accessToken || tokenHash);
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    if (password.length < 8 || password.length > 128) {
+      event.preventDefault();
+      setClientNotice('Choose a password between 8 and 128 characters.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      event.preventDefault();
+      setClientNotice('The two passwords did not match. Try again.');
+      return;
+    }
+    setClientNotice(null);
+  }
+
+  if (updated) {
+    return (
+      <section className="signin">
+        <img className="signin-logo" src="/logo.png" alt="Mistri" width={52} height={52} />
+        <p className="kicker">Account security</p>
+        <h1>Password updated</h1>
+        <p className="notice">
+          Your Mistri password has been changed. Open the Mistri mobile app and sign in with your
+          new password.
+        </p>
+        <p className="controls">
+          <a className="button-link" href="mistri://auth/confirm">
+            Open Mistri App
+          </a>
+        </p>
+        <p className="meta">
+          If the button does not open Mistri automatically on this device, simply switch back to the
+          Mistri app and sign in.
+        </p>
+      </section>
+    );
+  }
+
+  const hasToken = !hashError && Boolean(accessToken || tokenHash);
+  const alertMessage = clientNotice ?? notice;
 
   return (
     <section className="signin">
-      <p className="kicker">Operations console</p>
+      <img className="signin-logo" src="/logo.png" alt="Mistri" width={52} height={52} />
+      <p className="kicker">Account security</p>
       <h1>Choose a new password</h1>
-      {notice && (
+      {alertMessage && (
         <p role="alert" className="notice">
-          {notice}
+          {alertMessage}
         </p>
       )}
       {!ready ? (
@@ -47,20 +98,17 @@ export function ResetForm({
       ) : !hasToken ? (
         <>
           <p className="meta">
-            This recovery link is missing or expired. Request a new password reset link and open it
-            directly from your email.
+            This recovery link is missing or expired. Open the Mistri mobile app and tap “Forgot
+            password?” to request a fresh link.
           </p>
-          <p>
-            <a className="button-link" href="/?mode=forgot">
-              Request a new reset link
+          <p className="controls">
+            <a className="button-link" href="mistri://auth/confirm">
+              Open Mistri App
             </a>
-          </p>
-          <p>
-            <a href="/">Back to sign-in</a>
           </p>
         </>
       ) : (
-        <form action={completePasswordReset}>
+        <form action={completePasswordReset} onSubmit={handleSubmit}>
           <input type="hidden" name="accessToken" value={accessToken} />
           <input type="hidden" name="tokenHash" value={tokenHash} />
           <label>
@@ -71,6 +119,11 @@ export function ResetForm({
               autoComplete="new-password"
               minLength={8}
               maxLength={128}
+              value={password}
+              onChange={(event) => {
+                setPassword(event.target.value);
+                if (clientNotice) setClientNotice(null);
+              }}
               required
             />
           </label>
@@ -82,11 +135,15 @@ export function ResetForm({
               autoComplete="new-password"
               minLength={8}
               maxLength={128}
+              value={confirmPassword}
+              onChange={(event) => {
+                setConfirmPassword(event.target.value);
+                if (clientNotice) setClientNotice(null);
+              }}
               required
             />
           </label>
           <button>Update password</button>
-          <a href="/">Cancel and return to sign-in</a>
         </form>
       )}
     </section>

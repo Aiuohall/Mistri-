@@ -99,7 +99,7 @@ export async function StaffQueue({
 }) {
   const { title, statuses } = queues[view];
   const selected = status && statuses.some((s) => s === status) ? status : statuses[0];
-  const base = '/?' + new URLSearchParams({ view, status: selected });
+  const base = '/ops?' + new URLSearchParams({ view, status: selected });
   const query = new URLSearchParams({ status: selected });
   if (after) query.set('after', after);
   const response = await apiRequest(token, '/operations/' + view + '?' + query).catch(() => null);
@@ -112,7 +112,7 @@ export async function StaffQueue({
         <h1>{title}</h1>
         <a href={base}>Refresh</a>
       </div>
-      <form className="filters" method="get">
+      <form action="/ops" className="filters" method="get">
         <input type="hidden" name="view" value={view} />
         <label>
           Status
@@ -202,7 +202,7 @@ export async function Audit({
           </div>
         )}
       </div>
-      <form method="get" className="filters">
+      <form action="/ops" method="get" className="filters">
         <input name="view" type="hidden" value="audit" />
         <label>
           Permission
@@ -233,9 +233,9 @@ export async function Audit({
         </ul>
       )}
       <nav className="paging" aria-label="Audit pages">
-        {before && <a href={'/?view=audit&scope=' + selected}>First page</a>}
+        {before && <a href={'/ops?view=audit&scope=' + selected}>First page</a>}
         {data?.next && (
-          <a href={'/?view=audit&scope=' + selected + '&before=' + data.next}>Older entries →</a>
+          <a href={'/ops?view=audit&scope=' + selected + '&before=' + data.next}>Older entries →</a>
         )}
       </nav>
     </section>

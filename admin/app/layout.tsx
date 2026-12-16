@@ -2,8 +2,8 @@ import type { ReactNode } from 'react';
 import './style.css';
 
 export const metadata = {
-  title: 'Mistri Operations',
-  description: 'Mistri roadside mechanic assistance account and operations portal',
+  title: 'Mistri',
+  description: 'Mistri roadside mechanic assistance in Bangladesh',
   robots: { index: false, follow: false },
 };
 

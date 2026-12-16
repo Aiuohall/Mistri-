@@ -86,7 +86,7 @@ export async function Queue({
   if (selected) query.set('status', selected);
   if (after) query.set('after', after);
   const response = await apiRequest(token, '/operations/' + view + '?' + query).catch(() => null);
-  const firstPage = '/?view=' + view + '&status=' + selected;
+  const firstPage = '/ops?view=' + view + '&status=' + selected;
   return (
     <section>
       <div className="heading">
@@ -96,7 +96,7 @@ export async function Queue({
         </div>
         <a href={firstPage}>Refresh</a>
       </div>
-      <form className="filters" method="get">
+      <form action="/ops" className="filters" method="get">
         <input name="view" type="hidden" value={view} />
         <label>
           Status

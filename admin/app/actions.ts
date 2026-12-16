@@ -32,8 +32,9 @@ function resetRedirectUrl(): string | undefined {
 export async function signIn(form: FormData) {
   const email = form.get('email');
   const password = form.get('password');
-  if (!authUrl || !publishableKey) redirect('/?notice=setup');
-  if (typeof email !== 'string' || typeof password !== 'string') redirect('/?notice=credentials');
+  if (!authUrl || !publishableKey) redirect('/ops?notice=setup');
+  if (typeof email !== 'string' || typeof password !== 'string')
+    redirect('/ops?notice=credentials');
   const response = await fetch(new URL('/auth/v1/token?grant_type=password', authUrl), {
     method: 'POST',
     headers: { apikey: publishableKey, 'Content-Type': 'application/json' },
@@ -42,16 +43,16 @@ export async function signIn(form: FormData) {
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
   }).catch(() => null);
-  if (!response || response.status >= 500) redirect('/?notice=unavailable');
-  if (!response.ok) redirect('/?notice=credentials');
+  if (!response || response.status >= 500) redirect('/ops?notice=unavailable');
+  if (!response.ok) redirect('/ops?notice=credentials');
   const session = await response.json();
   if (typeof session.access_token !== 'string' || !Number.isFinite(session.expires_in))
-    redirect('/?notice=unavailable');
+    redirect('/ops?notice=unavailable');
   const check = await apiRequest(session.access_token, '/auth/admin/check').catch(() => null);
-  if (!check || check.status >= 500) redirect('/?notice=unavailable');
-  if (!check.ok) redirect('/?notice=denied');
+  if (!check || check.status >= 500) redirect('/ops?notice=unavailable');
+  if (!check.ok) redirect('/ops?notice=denied');
   await saveSession(session.access_token, session.expires_in);
-  redirect('/');
+  redirect('/ops');
 }
 
 export async function signOut() {
@@ -66,15 +67,15 @@ export async function signOut() {
       signal: AbortSignal.timeout(5000),
     }).catch(() => null);
   }
-  redirect('/');
+  redirect('/ops');
 }
 
 export async function requestPasswordReset(form: FormData) {
-  if (!authUrl || !publishableKey) redirect('/?mode=forgot&notice=setup');
+  if (!authUrl || !publishableKey) redirect('/ops?mode=forgot&notice=setup');
   const rawEmail = form.get('email');
   const email = typeof rawEmail === 'string' ? rawEmail.trim() : '';
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 320) {
-    redirect('/?mode=forgot&notice=invalid_email');
+    redirect('/ops?mode=forgot&notice=invalid_email');
   }
   const redirectTo = resetRedirectUrl();
   const response = await fetch(new URL('/auth/v1/recover', authUrl), {
@@ -85,9 +86,9 @@ export async function requestPasswordReset(form: FormData) {
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
   }).catch(() => null);
-  if (!response || response.status >= 500) redirect('/?mode=forgot&notice=unavailable');
-  if (response.status === 429) redirect('/?mode=forgot&notice=rate_limited');
-  redirect('/?notice=reset_sent');
+  if (!response || response.status >= 500) redirect('/ops?mode=forgot&notice=unavailable');
+  if (response.status === 429) redirect('/ops?mode=forgot&notice=rate_limited');
+  redirect('/ops?notice=reset_sent');
 }
 
 export async function completePasswordReset(form: FormData) {
@@ -139,12 +140,12 @@ export async function completePasswordReset(form: FormData) {
   if (!update.ok) redirect('/reset-password?notice=reset_invalid');
 
   await removeSession();
-  redirect('/?notice=password_updated');
+  redirect('/reset-password?status=updated');
 }
 
 export async function decide(form: FormData) {
   const token = await sessionToken();
-  if (!token) redirect('/?notice=expired');
+  if (!token) redirect('/ops?notice=expired');
   const id = String(form.get('id') ?? '');
   const status = form.get('status');
   const reason = String(form.get('reason') ?? '').trim();
@@ -154,7 +155,7 @@ export async function decide(form: FormData) {
     !reason ||
     reason.length > 500
   )
-    redirect('/?view=transfers&notice=invalid');
+    redirect('/ops?view=transfers&notice=invalid');
   const result = await apiRequest(
     token,
     '/operations/topups/' + encodeURIComponent(id) + '/decision',
@@ -162,17 +163,17 @@ export async function decide(form: FormData) {
   ).catch(() => null);
   if (result?.status === 401) {
     await removeSession();
-    redirect('/?notice=expired');
+    redirect('/ops?notice=expired');
   }
   const notice = result?.ok ? status : result?.status === 409 ? 'conflict' : 'verify';
-  redirect('/?view=transfers&notice=' + notice);
+  redirect('/ops?view=transfers&notice=' + notice);
 }
 
 export async function recordDecision(form: FormData) {
   const token = await sessionToken();
-  if (!token) redirect('/?notice=expired');
+  if (!token) redirect('/ops?notice=expired');
   const view = String(form.get('view'));
-  if (!['jobs', 'mechanics', 'reports', 'disputes'].includes(view)) redirect('/?notice=invalid');
+  if (!['jobs', 'mechanics', 'reports', 'disputes'].includes(view)) redirect('/ops?notice=invalid');
   const id = encodeURIComponent(String(form.get('id')));
   const result = await apiRequest(token, '/operations/decisions/' + id, {
     action: form.get('action'),
@@ -182,7 +183,7 @@ export async function recordDecision(form: FormData) {
   }).catch(() => null);
   if (result?.status === 401) {
     await removeSession();
-    redirect('/?notice=expired');
+    redirect('/ops?notice=expired');
   }
   const notice = result?.ok
     ? 'recorded'
@@ -193,5 +194,5 @@ export async function recordDecision(form: FormData) {
         : result?.status === 400
           ? 'invalid'
           : 'unconfirmed';
-  redirect('/?view=' + view + '&notice=' + notice);
+  redirect('/ops?view=' + view + '&notice=' + notice);
 }
