@@ -11,6 +11,7 @@ export interface EnvironmentVariables {
   DATABASE_SSL: boolean;
   SUPABASE_URL: string;
   SUPABASE_PUBLISHABLE_KEY?: string;
+  SUPABASE_SERVICE_ROLE_KEY?: string;
   SUPABASE_JWT_AUDIENCE: string;
   MOBILE_LATEST_VERSION?: string;
   MOBILE_MIN_VERSION?: string;
@@ -88,6 +89,7 @@ const environmentSchema = Joi.object<EnvironmentVariables>({
     then: Joi.string().min(1).required(),
     otherwise: Joi.string().allow('').optional(),
   }),
+  SUPABASE_SERVICE_ROLE_KEY: Joi.string().allow('').optional(),
   SUPABASE_JWT_AUDIENCE: Joi.string().default('authenticated'),
   MOBILE_LATEST_VERSION: semverSchema.allow('').optional().default(''),
   MOBILE_MIN_VERSION: semverSchema.allow('').optional().default(''),
