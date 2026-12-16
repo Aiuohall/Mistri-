@@ -24,6 +24,9 @@ export class User {
   @Column({ name: 'onboarding_completed', type: 'boolean', default: false })
   onboardingCompleted!: boolean;
 
+  @Column({ name: 'deleted_at', type: 'timestamptz', nullable: true })
+  deletedAt?: Date | null;
+
   @Column({ type: 'enum', enum: UserRole, enumName: 'user_role_enum', default: UserRole.CUSTOMER })
   role!: UserRole;
 

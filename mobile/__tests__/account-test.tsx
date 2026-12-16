@@ -250,3 +250,77 @@ it('recovers automatically when /auth/me hits a cold-start 503 on first open', a
   });
   expect(ui.queryByText('Unable to load your account.')).toBeNull();
 });
+
+it('lets a signed-in user update their profile and permanently delete their account', async () => {
+  fetchMock
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        id: 'customer-1',
+        email: 'driver@example.com',
+        phone: '+8801711111111',
+        fullName: 'Ratul',
+        cityArea: 'Dhanmondi, Dhaka',
+        role: 'customer',
+        onboardingCompleted: true,
+        walletSandbox: false,
+      }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        id: 'customer-1',
+        email: 'driver@example.com',
+        phone: '+8801799999999',
+        fullName: 'Abu Ratul',
+        cityArea: 'Uttara, Dhaka',
+        role: 'customer',
+        onboardingCompleted: true,
+        walletSandbox: false,
+      }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ deleted: true, authRemoved: true }),
+    });
+
+  const ui = await account();
+  await waitFor(() => expect(ui.getByText('Customer area')).toBeOnTheScreen());
+
+  await fireEvent.press(ui.getByRole('button', { name: 'Profile' }));
+  await waitFor(() => expect(ui.getByText('Update profile')).toBeOnTheScreen());
+
+  await fireEvent.changeText(ui.getByLabelText('Full name'), 'Abu Ratul');
+  await fireEvent.changeText(
+    ui.getByLabelText('Mobile number (e.g. 017XXXXXXXX)'),
+    '+8801799999999',
+  );
+  await fireEvent.changeText(
+    ui.getByLabelText('City / Area (e.g. Dhanmondi, Dhaka)'),
+    'Uttara, Dhaka',
+  );
+  await fireEvent.press(ui.getByRole('button', { name: 'Save changes' }));
+
+  await waitFor(() => expect(ui.getByText('Profile updated successfully.')).toBeOnTheScreen());
+  expect(fetchMock).toHaveBeenCalledWith(
+    'https://api.example.com/auth/me/profile',
+    expect.objectContaining({ method: 'PATCH' }),
+  );
+
+  await fireEvent.press(ui.getByRole('button', { name: 'Delete my account' }));
+  await waitFor(() => expect(ui.getByText('Delete account permanently?')).toBeOnTheScreen());
+  await fireEvent.press(ui.getByRole('button', { name: 'Yes, delete permanently' }));
+
+  await waitFor(() =>
+    expect(
+      ui.getByText(
+        'Your account has been permanently deleted. Create a new account if you want to use Mistri again.',
+      ),
+    ).toBeOnTheScreen(),
+  );
+  expect(fetchMock).toHaveBeenCalledWith(
+    'https://api.example.com/auth/me',
+    expect.objectContaining({ method: 'DELETE' }),
+  );
+  expect(client.signOut).toHaveBeenCalledWith({ scope: 'local' });
+});

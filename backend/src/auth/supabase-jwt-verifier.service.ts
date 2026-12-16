@@ -14,6 +14,7 @@ export class SupabaseJwtVerifier {
   private readonly issuer: string;
   private readonly audience: string;
   private readonly publishableKey: string;
+  private readonly serviceRoleKey: string;
   private readonly jwksClient: ReturnType<typeof jwksClient>;
 
   constructor(@Inject(ConfigService) config: ConfigService<EnvironmentVariables, true>) {
@@ -21,6 +22,7 @@ export class SupabaseJwtVerifier {
     this.issuer = `${this.supabaseUrl}/auth/v1`;
     this.audience = config.getOrThrow<string>('SUPABASE_JWT_AUDIENCE');
     this.publishableKey = config.get<string>('SUPABASE_PUBLISHABLE_KEY') ?? '';
+    this.serviceRoleKey = config.get<string>('SUPABASE_SERVICE_ROLE_KEY')?.trim() ?? '';
     this.jwksClient = jwksClient({
       cache: true,
       cacheMaxAge: 600_000,
@@ -68,6 +70,62 @@ export class SupabaseJwtVerifier {
       return this.toIdentity(payload);
     } catch {
       throw new UnauthorizedException('Invalid or expired access token.');
+    }
+  }
+
+  async assertActiveAuthUser(token: string, subject: string): Promise<void> {
+    if (!this.publishableKey || !token) {
+      return;
+    }
+
+    let response: Response;
+    try {
+      response = await fetch(`${this.supabaseUrl}/auth/v1/user`, {
+        signal: AbortSignal.timeout(5000),
+        headers: {
+          apikey: this.publishableKey,
+          authorization: `Bearer ${token}`,
+        },
+      });
+    } catch {
+      // Do not falsely lock out users during transient network timeouts.
+      return;
+    }
+
+    if (response.status === 401 || response.status === 403 || response.status === 404) {
+      throw new UnauthorizedException('Account no longer exists or session was revoked.');
+    }
+
+    if (!response.ok) {
+      return;
+    }
+
+    const user = (await response.json().catch(() => null)) as { id?: unknown } | null;
+    if (!user || user.id !== subject) {
+      throw new UnauthorizedException('Account no longer exists or session was revoked.');
+    }
+  }
+
+  async deleteAuthUser(userId: string): Promise<boolean> {
+    if (!this.serviceRoleKey) {
+      return false;
+    }
+
+    try {
+      const response = await fetch(
+        `${this.supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
+        {
+          method: 'DELETE',
+          signal: AbortSignal.timeout(10000),
+          headers: {
+            apikey: this.serviceRoleKey,
+            authorization: `Bearer ${this.serviceRoleKey}`,
+          },
+        },
+      );
+      return response.ok || response.status === 404;
+    } catch {
+      return false;
     }
   }
 

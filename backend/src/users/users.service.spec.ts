@@ -1,4 +1,4 @@
-import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import type { Repository } from 'typeorm';
 
 import { UserRole } from './user-role.enum';
@@ -23,7 +23,8 @@ describe('UsersService onboarding & profile', () => {
         return user;
       }),
       manager: {
-        transaction: jest.fn(async (cb: (tx: typeof manager) => Promise<User>) => cb(manager)),
+        query: jest.fn().mockResolvedValue([]),
+        transaction: jest.fn(async (cb: (tx: typeof manager) => Promise<unknown>) => cb(manager)),
       },
     } as unknown as Repository<User>;
     return { repo, manager, savedUsers };
@@ -148,6 +149,77 @@ describe('UsersService onboarding & profile', () => {
           cityArea: 'Dhaka',
         },
       ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('rejects sign-in for a soft-deleted account tombstone', async () => {
+    const deletedUser: User = {
+      id: 'user-deleted',
+      email: null,
+      phone: null,
+      fullName: null,
+      cityArea: null,
+      onboardingCompleted: false,
+      deletedAt: new Date(),
+      role: UserRole.CUSTOMER,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const service = new UsersService(makeRepo(deletedUser).repo);
+    await expect(
+      service.getOrCreateFromIdentity({ id: 'user-deleted', email: 'deleted@example.com' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('hard-deletes a customer without active jobs when auth removal succeeds', async () => {
+    const user: User = {
+      id: 'user-4',
+      email: 'bye@example.com',
+      phone: '+8801711000009',
+      fullName: 'Bye User',
+      cityArea: 'Dhaka',
+      onboardingCompleted: true,
+      role: UserRole.CUSTOMER,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const { repo, manager } = makeRepo(user);
+    const service = new UsersService(repo);
+
+    const result = await service.deleteAccount(
+      { id: 'user-4', email: 'bye@example.com' },
+      { authDeletedExternally: true },
+    );
+
+    expect(result).toEqual({ deleted: true, authRemoved: true });
+    expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM "users"'), [
+      'user-4',
+    ]);
+  });
+
+  it('blocks deletion when the user has an active service request or is staff', async () => {
+    const user: User = {
+      id: 'user-5',
+      email: 'busy@example.com',
+      phone: '+8801711000010',
+      fullName: 'Busy User',
+      cityArea: 'Dhaka',
+      onboardingCompleted: true,
+      role: UserRole.CUSTOMER,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const { repo } = makeRepo(user);
+    (repo.manager.query as jest.Mock).mockResolvedValueOnce([{ id: 'req-active' }]);
+    const service = new UsersService(repo);
+
+    await expect(
+      service.deleteAccount({ id: 'user-5', email: 'busy@example.com' }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    const adminService = new UsersService(makeRepo({ ...user, role: UserRole.ADMIN }).repo);
+    await expect(
+      adminService.deleteAccount({ id: 'user-5', email: 'admin@example.com' }),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

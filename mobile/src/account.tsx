@@ -6,6 +6,7 @@ import { ApiError, createApi, type UserProfileSummary } from './api';
 import { Customer } from './customer';
 import { Mechanic } from './mechanic';
 import { Onboarding } from './onboarding';
+import { AccountProfile } from './account-profile';
 import { JobUpdates } from './job-updates';
 import {
   disablePush,
@@ -43,6 +44,8 @@ export function Account() {
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushError, setPushError] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [accountDeleted, setAccountDeleted] = useState(false);
   const api = useMemo(
     () =>
       createApi(apiUrl, async () => {
@@ -204,6 +207,7 @@ export function Account() {
     setAuthMode('signin');
     setUserProfile(null);
     setVerifiedUserId(null);
+    setProfileOpen(false);
     void stopMechanicBackgroundLocation();
     try {
       if (session) await disablePush(api, session.user.id).catch(() => undefined);
@@ -213,6 +217,20 @@ export function Account() {
       setError(true);
     }
   }
+  async function handleAccountDeleted() {
+    setSession(null);
+    setPassword('');
+    setConfirmPassword('');
+    setAuthMode('signin');
+    setUserProfile(null);
+    setVerifiedUserId(null);
+    setProfileOpen(false);
+    setError(false);
+    setAuthIssue(null);
+    setAccountDeleted(true);
+    void stopMechanicBackgroundLocation();
+    await auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
+  }
   function switchAuthMode(next: 'signin' | 'signup') {
     setAuthMode(next);
     setConfirmPassword('');
@@ -220,11 +238,13 @@ export function Account() {
     setAuthIssue(null);
     setSent(false);
     setResetSent(false);
+    setAccountDeleted(false);
   }
   function handleEmailChange(value: string) {
     setEmail(value);
     if (error) setError(false);
     if (authIssue) setAuthIssue(null);
+    if (accountDeleted) setAccountDeleted(false);
   }
   function handlePasswordChange(value: string) {
     setPassword(value);
@@ -417,6 +437,11 @@ export function Account() {
             {c(authIssue ?? 'account.signin_failed_check_your_details_and_connection')}
           </Notice>
         )}
+        {accountDeleted && (
+          <View style={accountStyles.infoBanner}>
+            <Text style={accountStyles.infoBannerText}>{c('account.account_deleted_notice')}</Text>
+          </View>
+        )}
         {(sent || authIssue === 'account.auth_email_not_confirmed') && (
           <View style={accountStyles.infoBanner}>
             {sent && (
@@ -500,6 +525,17 @@ export function Account() {
         <View style={accountStyles.sessionActions}>
           {verifiedUserId === session.user.id &&
             (role === 'customer' || role === 'mechanic') &&
+            userProfile && (
+              <Button
+                title={c(profileOpen ? 'profile.back' : 'profile.button')}
+                variant={profileOpen ? 'primary' : 'secondary'}
+                size="sm"
+                disabled={pushBusy}
+                onPress={() => setProfileOpen((open) => !open)}
+              />
+            )}
+          {verifiedUserId === session.user.id &&
+            (role === 'customer' || role === 'mechanic') &&
             supportsPush && (
               <Button
                 title={c(pushEnabled ? 'engagement.disable_push' : 'engagement.enable_push')}
@@ -546,20 +582,30 @@ export function Account() {
           }}
         />
       )}
-      {verifiedUserId === session.user.id && (role === 'customer' || role === 'mechanic') && (
-        <JobUpdates key={session.user.id} token={session.access_token}>
-          {role === 'customer' ? (
-            <Customer userId={session.user.id} api={api} expired={() => void signOut()} />
-          ) : (
-            <Mechanic
-              userId={session.user.id}
-              api={api}
-              expired={() => void signOut()}
-              walletSandbox={walletSandbox}
-            />
-          )}
-        </JobUpdates>
-      )}
+      {verifiedUserId === session.user.id &&
+        (role === 'customer' || role === 'mechanic') &&
+        (profileOpen && userProfile ? (
+          <AccountProfile
+            api={api}
+            profile={userProfile}
+            onUpdated={(updated) => setUserProfile(updated)}
+            onDeleted={() => void handleAccountDeleted()}
+            onClose={() => setProfileOpen(false)}
+          />
+        ) : (
+          <JobUpdates key={session.user.id} token={session.access_token}>
+            {role === 'customer' ? (
+              <Customer userId={session.user.id} api={api} expired={() => void signOut()} />
+            ) : (
+              <Mechanic
+                userId={session.user.id}
+                api={api}
+                expired={() => void signOut()}
+                walletSandbox={walletSandbox}
+              />
+            )}
+          </JobUpdates>
+        ))}
     </>
   );
 }
