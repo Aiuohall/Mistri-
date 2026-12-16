@@ -86,8 +86,22 @@ export type MechanicProfile = {
   displayName: string;
   bio: string | null;
   serviceTypes: string[];
+  workshopAddress?: string | null;
+  nationalId?: string | null;
+  experienceYears?: number | null;
   isOnline: boolean;
   locationUpdatedAt: string | null;
+};
+
+export type UserProfileSummary = {
+  id: string;
+  email: string | null;
+  phone: string | null;
+  fullName: string | null;
+  cityArea: string | null;
+  role: 'customer' | 'mechanic';
+  onboardingCompleted: boolean;
+  walletSandbox: boolean;
 };
 
 export type NearbyMechanic = {
