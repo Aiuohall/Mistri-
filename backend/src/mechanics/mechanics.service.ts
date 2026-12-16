@@ -59,12 +59,18 @@ export class MechanicsService {
           displayName: dto.displayName,
           bio: dto.bio ?? null,
           serviceTypes: dto.serviceTypes,
+          ...(dto.workshopAddress !== undefined ? { workshopAddress: dto.workshopAddress } : {}),
+          ...(dto.nationalId !== undefined ? { nationalId: dto.nationalId } : {}),
+          ...(dto.experienceYears !== undefined ? { experienceYears: dto.experienceYears } : {}),
         })
       : this.mechanicsRepository.create({
           userId,
           displayName: dto.displayName,
           bio: dto.bio ?? null,
           serviceTypes: dto.serviceTypes,
+          workshopAddress: dto.workshopAddress ?? null,
+          nationalId: dto.nationalId ?? null,
+          experienceYears: dto.experienceYears ?? null,
         });
 
     const saved = await this.mechanicsRepository.save(profile);
@@ -235,6 +241,13 @@ export class MechanicsService {
       displayName: profile.displayName,
       bio: profile.bio,
       serviceTypes: profile.serviceTypes,
+      ...(profile.workshopAddress !== undefined
+        ? { workshopAddress: profile.workshopAddress }
+        : {}),
+      ...(profile.nationalId !== undefined ? { nationalId: profile.nationalId } : {}),
+      ...(profile.experienceYears !== undefined
+        ? { experienceYears: profile.experienceYears }
+        : {}),
       isOnline: profile.isOnline,
       verification: profile.verification,
       locationUpdatedAt: profile.locationUpdatedAt?.toISOString() ?? null,

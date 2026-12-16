@@ -1,5 +1,15 @@
-import { Transform } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsOptional, IsString, Length } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  ArrayMinSize,
+  IsArray,
+  IsInt,
+  IsOptional,
+  IsString,
+  Length,
+  Max,
+  Min,
+} from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 const trimString = ({ value }: { value: unknown }): unknown =>
@@ -32,4 +42,26 @@ export class UpsertMechanicProfileDto {
   @IsString({ each: true })
   @Length(1, 50, { each: true })
   serviceTypes!: string[];
+
+  @ApiPropertyOptional({ example: 'House 12, Road 4, Mohammadpur, Dhaka' })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @Length(1, 240)
+  workshopAddress?: string;
+
+  @ApiPropertyOptional({ example: '1995261234567' })
+  @IsOptional()
+  @Transform(trimString)
+  @IsString()
+  @Length(1, 60)
+  nationalId?: string;
+
+  @ApiPropertyOptional({ example: 5 })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(60)
+  experienceYears?: number;
 }

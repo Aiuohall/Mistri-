@@ -13,6 +13,15 @@ export class MechanicProfileResponse {
   @ApiProperty({ type: [String] })
   serviceTypes!: string[];
 
+  @ApiPropertyOptional({ nullable: true })
+  workshopAddress?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  nationalId?: string | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  experienceYears?: number | null;
+
   @ApiProperty()
   isOnline!: boolean;
 
