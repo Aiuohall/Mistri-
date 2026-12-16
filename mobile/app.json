@@ -2,7 +2,7 @@
   "expo": {
     "name": "Mistri",
     "slug": "mistri",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "orientation": "portrait",
     "scheme": "mistri",
     "userInterfaceStyle": "light",
@@ -14,7 +14,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.aiuohall.mistri",
-      "buildNumber": "1",
+      "buildNumber": "2",
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -24,6 +24,7 @@
     },
     "android": {
       "package": "com.aiuohall.mistri",
+      "versionCode": 2,
       "permissions": ["android.permission.VIBRATE"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",

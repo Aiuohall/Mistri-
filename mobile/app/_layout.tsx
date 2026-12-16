@@ -1,10 +1,12 @@
 import { useEffect } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
 import { ensureNotificationChannels } from '../src/alert-sound';
+import { warmUpApi } from '../src/api';
 import { AppUpdatePrompt } from '../src/app-update';
+import { apiUrl } from '../src/auth';
 import { AppLocaleProvider } from '../src/i18n/app-locale';
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -22,6 +24,13 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 export default function RootLayout() {
   useEffect(() => {
     void ensureNotificationChannels();
+    warmUpApi(apiUrl);
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state === 'active') warmUpApi(apiUrl);
+    });
+    return () => {
+      sub.remove();
+    };
   }, []);
 
   return (
