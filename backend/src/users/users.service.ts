@@ -1,4 +1,9 @@
-import { ConflictException, ForbiddenException, Injectable } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { QueryFailedError, type Repository } from 'typeorm';
 
@@ -20,6 +25,9 @@ export class UsersService {
     const existingUser = await this.findById(identity.id);
 
     if (existingUser) {
+      if (existingUser.deletedAt) {
+        throw new UnauthorizedException('This account has been deleted.');
+      }
       return this.updateEmailIfChanged(existingUser, identity.email);
     }
 
@@ -111,6 +119,108 @@ export class UsersService {
     if (dto.phone !== undefined) user.phone = dto.phone;
     if (dto.cityArea !== undefined) user.cityArea = dto.cityArea;
     return this.usersRepository.save(user);
+  }
+
+  async assertCanDeleteAccount(identity: AuthenticatedIdentity): Promise<void> {
+    const existing = await this.findById(identity.id);
+    if (!existing) {
+      return;
+    }
+    if (existing.role === UserRole.ADMIN) {
+      throw new ForbiddenException('Staff accounts cannot be deleted through the mobile app.');
+    }
+    const activeJobs = (await this.usersRepository.manager.query(
+      `
+      SELECT id
+      FROM service_requests
+      WHERE (customer_id = $1 OR mechanic_id = $1)
+        AND status IN ('open', 'assigned', 'en_route', 'arrived', 'in_progress')
+      LIMIT 1
+      `,
+      [identity.id],
+    )) as Array<{ id: string }>;
+    if (Array.isArray(activeJobs) && activeJobs.length > 0) {
+      throw new ConflictException(
+        'Finish or cancel your active service request before deleting your account.',
+      );
+    }
+  }
+
+  async deleteAccount(
+    identity: AuthenticatedIdentity,
+    options?: { authDeletedExternally?: boolean },
+  ): Promise<{ deleted: true; authRemoved: boolean }> {
+    await this.assertCanDeleteAccount(identity);
+
+    let authRemoved = options?.authDeletedExternally === true;
+
+    return this.usersRepository.manager.transaction(async (manager) => {
+      await manager.query(`DELETE FROM push_installations WHERE user_id = $1`, [identity.id]);
+
+      if (!authRemoved) {
+        await manager.query(`SAVEPOINT sp_delete_auth_user`);
+        try {
+          await manager.query(`DELETE FROM auth.users WHERE id = $1`, [identity.id]);
+          await manager.query(`RELEASE SAVEPOINT sp_delete_auth_user`);
+          authRemoved = true;
+        } catch {
+          await manager.query(`ROLLBACK TO SAVEPOINT sp_delete_auth_user`);
+        }
+      }
+
+      let hardDeleted = false;
+      if (authRemoved) {
+        await manager.query(`SAVEPOINT sp_delete_public_user`);
+        try {
+          await manager.query(`DELETE FROM "users" WHERE "id" = $1`, [identity.id]);
+          await manager.query(`RELEASE SAVEPOINT sp_delete_public_user`);
+          hardDeleted = true;
+        } catch {
+          await manager.query(`ROLLBACK TO SAVEPOINT sp_delete_public_user`);
+        }
+      }
+
+      if (!hardDeleted) {
+        await manager.query(
+          `
+          DELETE FROM vehicles v
+          WHERE v.customer_id = $1
+            AND NOT EXISTS (SELECT 1 FROM service_requests sr WHERE sr.vehicle_id = v.id)
+          `,
+          [identity.id],
+        );
+        await manager.query(
+          `
+          UPDATE mechanics
+          SET
+            is_online = false,
+            bio = NULL,
+            workshop_address = NULL,
+            national_id = NULL,
+            updated_at = NOW()
+          WHERE user_id = $1
+          `,
+          [identity.id],
+        );
+        await manager.query(
+          `
+          UPDATE "users"
+          SET
+            email = NULL,
+            phone = NULL,
+            full_name = NULL,
+            city_area = NULL,
+            onboarding_completed = false,
+            deleted_at = COALESCE(deleted_at, NOW()),
+            updated_at = NOW()
+          WHERE "id" = $1
+          `,
+          [identity.id],
+        );
+      }
+
+      return { deleted: true, authRemoved };
+    });
   }
 
   private async updateEmailIfChanged(user: User, email: string | undefined): Promise<User> {
