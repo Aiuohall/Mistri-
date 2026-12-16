@@ -47,14 +47,25 @@ function withAndroidReleaseStability(config) {
 export default ({ config }) => {
   const androidGoogleMapsApiKey = process.env.GOOGLE_MAPS_API_KEY?.trim();
   const googleServicesFile = process.env.GOOGLE_SERVICES_FILE?.trim();
+  const isPlayStoreProduction = process.env.EAS_BUILD_PROFILE === 'production';
+  const basePermissions = Array.isArray(config.android?.permissions)
+    ? config.android.permissions
+    : [];
+  const androidPermissions = isPlayStoreProduction
+    ? basePermissions
+    : Array.from(new Set([...basePermissions, 'android.permission.REQUEST_INSTALL_PACKAGES']));
 
   return withAndroidReleaseStability({
     ...config,
+    android: {
+      ...(config.android ?? {}),
+      permissions: androidPermissions,
+      ...(googleServicesFile ? { googleServicesFile } : {}),
+    },
     extra: {
       ...(config.extra ?? {}),
       mapsConfigured: Boolean(androidGoogleMapsApiKey),
     },
-    ...(googleServicesFile ? { android: { ...config.android, googleServicesFile } } : {}),
     plugins: [
       ...(config.plugins ?? []),
       ...(androidGoogleMapsApiKey ? [['react-native-maps', { androidGoogleMapsApiKey }]] : []),
