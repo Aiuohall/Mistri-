@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
-import { playIncomingJobAlert, preloadIncomingJobAlert } from './alert-sound';
+import { playIncomingJobAlert, preloadIncomingJobAlert, stopIncomingJobAlert } from './alert-sound';
 import {
   ApiError,
   formatJobTimestamp,
@@ -31,6 +31,7 @@ import {
   stopMechanicBackgroundLocation,
 } from './mechanic-location';
 import {
+  BottomNav,
   Button,
   Card,
   ConfirmModal,
@@ -39,7 +40,6 @@ import {
   Notice,
   SectionTitle,
   StatusBadge,
-  TabPill,
   palette,
   styles,
   useCopy,
@@ -84,6 +84,9 @@ export function Mechanic({
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
   const [servicesText, setServicesText] = useState('car, motorcycle');
+  const [workshopAddress, setWorkshopAddress] = useState('');
+  const [nationalId, setNationalId] = useState('');
+  const [experienceYears, setExperienceYears] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -93,6 +96,8 @@ export function Mechanic({
   >(null);
   const [bgRunning, setBgRunning] = useState(false);
   const [detail, setDetail] = useState<string | null>(null);
+  const [autoOpenChatJobId, setAutoOpenChatJobId] = useState<string | null>(null);
+  const [messageAlertJobId, setMessageAlertJobId] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<{ id: string; action: MechanicAction } | null>(null);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [incomingAlert, setIncomingAlert] = useState<{
@@ -127,6 +132,11 @@ export function Mechanic({
     setDisplayName(next.displayName);
     setBio(next.bio ?? '');
     setServicesText(next.serviceTypes.join(', '));
+    setWorkshopAddress(next.workshopAddress ?? '');
+    setNationalId(next.nationalId ?? '');
+    setExperienceYears(
+      typeof next.experienceYears === 'number' ? String(next.experienceYears) : '',
+    );
   };
 
   const loadAll = async (initial = false) => {
@@ -251,6 +261,9 @@ export function Mechanic({
 
   useJobUpdate(({ jobId, open, kind }) => {
     const current = ++updateAttempt.current;
+    if (kind === 'message' && jobId) {
+      setMessageAlertJobId(jobId);
+    }
     void api('/service-requests/assigned/me')
       .then((result) => {
         if (current !== updateAttempt.current) return;
@@ -286,6 +299,7 @@ export function Mechanic({
           setTab('assigned');
           setDetail(jobId);
           setConfirm(null);
+          if (kind === 'message') setAutoOpenChatJobId(jobId);
         }
       })
       .catch(() => undefined);
@@ -409,37 +423,83 @@ export function Mechanic({
     c('ui.step_done'),
   ];
 
+  const activeAssignedCount = assignedJobs.filter((job) => !isHistoryJob(job)).length;
+  const isVerified =
+    !profile?.verification || ['legacy', 'verified'].includes(profile.verification);
+
   return (
     <>
-      <View style={styles.tabRow}>
-        <TabPill
-          title={c('mechanic.available_jobs')}
-          active={tab === 'available'}
-          onPress={() => setTab('available')}
-        />
-        <TabPill
-          title={c('mechanic.assigned_jobs')}
-          active={tab === 'assigned'}
-          onPress={() => setTab('assigned')}
-        />
-        <TabPill
-          title={c('mechanic.profile_and_status')}
-          active={tab === 'profile'}
-          onPress={() => setTab('profile')}
-        />
-        <TabPill
-          title={c('history.tab')}
-          active={tab === 'history'}
-          onPress={() => setTab('history')}
-        />
-        {walletSandbox && (
-          <TabPill
-            title={c('settlement.wallet')}
-            active={tab === 'wallet'}
-            onPress={() => setTab('wallet')}
-          />
-        )}
-      </View>
+      <BottomNav
+        items={[
+          {
+            key: 'available',
+            icon: '📞',
+            title: c('mechanic.available_jobs'),
+            active: tab === 'available',
+            badgeCount: availableJobs.length,
+            onPress: () => setTab('available'),
+          },
+          {
+            key: 'assigned',
+            icon: '🔧',
+            title: c('mechanic.assigned_jobs'),
+            active: tab === 'assigned',
+            badgeCount: activeAssignedCount,
+            onPress: () => setTab('assigned'),
+          },
+          {
+            key: 'profile',
+            icon: '👤',
+            title: c('mechanic.profile_and_status'),
+            active: tab === 'profile',
+            onPress: () => setTab('profile'),
+          },
+          {
+            key: 'history',
+            icon: '🕒',
+            title: c('history.tab'),
+            active: tab === 'history',
+            onPress: () => setTab('history'),
+          },
+          ...(walletSandbox
+            ? [
+                {
+                  key: 'wallet',
+                  icon: '💳',
+                  title: c('settlement.wallet'),
+                  active: tab === 'wallet',
+                  onPress: () => setTab('wallet'),
+                },
+              ]
+            : []),
+        ]}
+      />
+
+      {messageAlertJobId && (
+        <View accessibilityRole="alert" style={mechStyles.messageBanner}>
+          <Text style={mechStyles.messageBannerText}>💬 {c('engagement.new_message_banner')}</Text>
+          <View style={mechStyles.messageBannerActions}>
+            <Button
+              title={c('engagement.open_new_message')}
+              variant="accent"
+              size="sm"
+              onPress={() => {
+                const targetId = messageAlertJobId;
+                setMessageAlertJobId(null);
+                setTab('assigned');
+                setDetail(targetId);
+                setAutoOpenChatJobId(targetId);
+              }}
+            />
+            <Button
+              title="✕"
+              variant="secondary"
+              size="sm"
+              onPress={() => setMessageAlertJobId(null)}
+            />
+          </View>
+        </View>
+      )}
 
       {(loading || busy) && (
         <View style={mechStyles.loadingPill}>
@@ -474,6 +534,7 @@ export function Mechanic({
               size="sm"
               style={mechStyles.flexBtn}
               onPress={() => {
+                stopIncomingJobAlert();
                 if (incomingAlert.kind === 'assigned') {
                   setTab('assigned');
                   setDetail(incomingAlert.jobId);
@@ -488,7 +549,10 @@ export function Mechanic({
               variant="secondary"
               size="sm"
               style={mechStyles.flexBtn}
-              onPress={() => setIncomingAlert(null)}
+              onPress={() => {
+                stopIncomingJobAlert();
+                setIncomingAlert(null);
+              }}
             />
           </View>
         </View>
@@ -692,7 +756,12 @@ export function Mechanic({
                   variant="secondary"
                   size="sm"
                   style={mechStyles.flexBtn}
-                  onPress={() => setSoundEnabled((prev) => !prev)}
+                  onPress={() => {
+                    setSoundEnabled((prev) => {
+                      if (prev) stopIncomingJobAlert();
+                      return !prev;
+                    });
+                  }}
                 />
                 <Button
                   title={c('mechanic.test_alert_sound')}
@@ -707,6 +776,12 @@ export function Mechanic({
                   }
                 />
               </View>
+              <Button
+                title={c('mechanic.stop_alert_sound')}
+                variant="secondary"
+                size="sm"
+                onPress={() => stopIncomingJobAlert()}
+              />
             </Card>
           )}
 
@@ -716,6 +791,25 @@ export function Mechanic({
               value={displayName}
               onChangeText={setDisplayName}
               maxLength={100}
+            />
+            <Field
+              label={c('onboarding.workshop_address')}
+              value={workshopAddress}
+              onChangeText={setWorkshopAddress}
+              maxLength={240}
+            />
+            <Field
+              label={c('onboarding.national_id')}
+              value={nationalId}
+              onChangeText={setNationalId}
+              maxLength={60}
+            />
+            <Field
+              label={c('onboarding.experience_years')}
+              value={experienceYears}
+              onChangeText={(val) => setExperienceYears(val.replace(/[^0-9]/g, ''))}
+              keyboardType="number-pad"
+              maxLength={2}
             />
             <Field
               label={c('mechanic.bio')}
@@ -735,11 +829,26 @@ export function Mechanic({
               disabled={busy || !canSaveProfile}
               onPress={() =>
                 void run(async () => {
-                  const body: { displayName: string; bio?: string; serviceTypes: string[] } = {
+                  const body: {
+                    displayName: string;
+                    bio?: string;
+                    serviceTypes: string[];
+                    workshopAddress?: string;
+                    nationalId?: string;
+                    experienceYears?: number;
+                  } = {
                     displayName: displayName.trim(),
                     serviceTypes: parsedServices,
                   };
                   if (bio.trim().length > 0) body.bio = bio.trim();
+                  if (workshopAddress.trim().length > 0) {
+                    body.workshopAddress = workshopAddress.trim();
+                  }
+                  if (nationalId.trim().length > 0) body.nationalId = nationalId.trim();
+                  const parsedExp = Number.parseInt(experienceYears.trim(), 10);
+                  if (Number.isInteger(parsedExp) && parsedExp >= 0 && parsedExp <= 60) {
+                    body.experienceYears = parsedExp;
+                  }
                   const saved = await api('/mechanics/me/profile', body, 'PUT');
                   if (!isMechanicProfile(saved)) throw new Error('Invalid server response');
                   setProfile(saved);
@@ -754,6 +863,25 @@ export function Mechanic({
 
       {tab === 'available' && (
         <>
+          {profile?.verification === 'pending' && (
+            <Card style={mechStyles.pendingReviewCard}>
+              <Text style={mechStyles.pendingReviewTitle}>
+                ⏳ {c('mechanic.verification_review_title')}
+              </Text>
+              <Text style={styles.bodyText}>{c('mechanic.verification_review_body')}</Text>
+              <Text style={styles.mutedText}>
+                {profile.displayName}
+                {profile.workshopAddress ? ` · ${profile.workshopAddress}` : ''}
+              </Text>
+              <Button
+                title={c('mechanic.check_approval')}
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onPress={() => void run(() => loadAll())}
+              />
+            </Card>
+          )}
           <SectionTitle
             title={c('mechanic.available_jobs')}
             right={
@@ -770,6 +898,32 @@ export function Mechanic({
           {!loading && profile && !error && !profile.isOnline && (
             <Card>
               <Text style={styles.mutedText}>{c('mechanic.go_online_to_browse')}</Text>
+              {isVerified && (
+                <Button
+                  title={c('mechanic.go_online')}
+                  variant="accent"
+                  disabled={busy}
+                  onPress={() =>
+                    void run(async () => {
+                      const updated = await api(
+                        '/mechanics/me/availability',
+                        { isOnline: true },
+                        'PATCH',
+                      );
+                      if (!isMechanicProfile(updated)) throw new Error('Invalid server response');
+                      setProfile(updated);
+                      try {
+                        await publishCurrentMechanicLocation(api);
+                        setLocationNotice('updated');
+                      } catch (e) {
+                        if (e instanceof ApiError && e.status === 401) throw e;
+                        setLocationNotice('failed');
+                      }
+                      await loadAll();
+                    })
+                  }
+                />
+              )}
             </Card>
           )}
           {!loading && profile?.isOnline && !error && !availableJobs.length && (
@@ -801,6 +955,7 @@ export function Mechanic({
                         if (knownAssignedIdsRef.current) {
                           knownAssignedIdsRef.current.add(accepted.id);
                         }
+                        stopIncomingJobAlert();
                         setIncomingAlert(null);
                         setDetail(accepted.id);
                         setTab('assigned');
@@ -892,7 +1047,13 @@ export function Mechanic({
                               </Text>
                             )}
                           </View>
-                          <JobConversation key={j.id} job={j} api={api} userId={userId} />
+                          <JobConversation
+                            key={j.id}
+                            job={j}
+                            api={api}
+                            userId={userId}
+                            autoOpen={autoOpenChatJobId === j.id}
+                          />
                           {j.priced && (
                             <JobPricing
                               job={j}
@@ -1114,5 +1275,38 @@ const mechStyles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 4,
+  },
+  pendingReviewCard: {
+    backgroundColor: palette.warningSoft,
+    borderColor: palette.warningBorder,
+    gap: 8,
+  },
+  pendingReviewTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: palette.warningText,
+  },
+  messageBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    backgroundColor: palette.infoSoft,
+    borderWidth: 1,
+    borderColor: palette.infoBorder,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  messageBannerText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '700',
+    color: palette.infoText,
+  },
+  messageBannerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
   },
 });

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { AppState, StyleSheet, Text, View } from 'react-native';
-import { apiUrl, auth } from './auth';
-import { ApiError, createApi } from './api';
+import { apiUrl, auth, authRedirectUrl, resetRedirectUrl } from './auth';
+import { ApiError, createApi, type UserProfileSummary } from './api';
 import { Customer } from './customer';
 import { Mechanic } from './mechanic';
+import { Onboarding } from './onboarding';
 import { JobUpdates } from './job-updates';
 import {
   disablePush,
@@ -21,9 +22,10 @@ export function Account() {
   const c = useCopy();
   const [session, setSession] = useState<Session | null>(null);
   const [restoring, setRestoring] = useState(true);
-  const [role, setRole] = useState<'loading' | 'customer' | 'mechanic' | 'denied' | 'error'>(
-    'loading',
-  );
+  const [role, setRole] = useState<
+    'loading' | 'onboarding' | 'customer' | 'mechanic' | 'denied' | 'error'
+  >('loading');
+  const [userProfile, setUserProfile] = useState<UserProfileSummary | null>(null);
   const [verifiedUserId, setVerifiedUserId] = useState<string | null>(null);
   const [walletSandbox, setWalletSandbox] = useState(false);
   const [email, setEmail] = useState('');
@@ -34,6 +36,7 @@ export function Account() {
   const [error, setError] = useState(false);
   const [authIssue, setAuthIssue] = useState<TranslationKey | null>(null);
   const [sent, setSent] = useState(false);
+  const [resent, setResent] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [retry, setRetry] = useState(0);
   const [wakingServer, setWakingServer] = useState(false);
@@ -108,18 +111,29 @@ export function Account() {
         .then((profile) => {
           if (active) {
             setWakingServer(false);
-            const nextRole =
-              profile && typeof profile === 'object' && 'role' in profile ? profile.role : null;
+            const record =
+              profile && typeof profile === 'object'
+                ? (profile as Partial<UserProfileSummary> & { role?: unknown })
+                : null;
+            const nextRole = record?.role ?? null;
             if (nextRole === 'customer' || nextRole === 'mechanic') {
-              setRole(nextRole);
-              setWalletSandbox(
-                !!profile &&
-                  typeof profile === 'object' &&
-                  'walletSandbox' in profile &&
-                  profile.walletSandbox === true,
-              );
+              const summary: UserProfileSummary = {
+                id: typeof record?.id === 'string' ? record.id : session.user.id,
+                email:
+                  typeof record?.email === 'string' ? record.email : (session.user.email ?? null),
+                phone: typeof record?.phone === 'string' ? record.phone : null,
+                fullName: typeof record?.fullName === 'string' ? record.fullName : null,
+                cityArea: typeof record?.cityArea === 'string' ? record.cityArea : null,
+                role: nextRole,
+                onboardingCompleted: record?.onboardingCompleted !== false,
+                walletSandbox: record?.walletSandbox === true,
+              };
+              setUserProfile(summary);
+              setWalletSandbox(summary.walletSandbox);
               setVerifiedUserId(session.user.id);
+              setRole(summary.onboardingCompleted ? nextRole : 'onboarding');
             } else {
+              setUserProfile(null);
               setRole('denied');
             }
           }
@@ -188,6 +202,7 @@ export function Account() {
     setPassword('');
     setConfirmPassword('');
     setAuthMode('signin');
+    setUserProfile(null);
     setVerifiedUserId(null);
     void stopMechanicBackgroundLocation();
     try {
@@ -263,10 +278,15 @@ export function Account() {
     setError(false);
     setAuthIssue(null);
     setSent(false);
+    setResent(false);
     setResetSent(false);
     try {
       const result = register
-        ? await auth.auth.signUp({ email: email.trim(), password })
+        ? await auth.auth.signUp({
+            email: email.trim(),
+            password,
+            options: { emailRedirectTo: authRedirectUrl },
+          })
         : await auth.auth.signInWithPassword({ email: email.trim(), password });
       if (result.error) throw result.error;
       if (result.data.session) setSession(result.data.session);
@@ -293,6 +313,31 @@ export function Account() {
       setBusy(false);
     }
   }
+  async function resendConfirmation() {
+    const trimmed = email.trim();
+    if (!auth || busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return;
+    if (typeof auth.auth.resend !== 'function') return;
+    setBusy(true);
+    setError(false);
+    setAuthIssue(null);
+    setResent(false);
+    try {
+      const result = await auth.auth.resend({
+        type: 'signup',
+        email: trimmed,
+        options: { emailRedirectTo: authRedirectUrl },
+      });
+      if (result.error) {
+        setAuthIssue('account.auth_connection_error');
+        return;
+      }
+      setResent(true);
+    } catch {
+      setAuthIssue('account.auth_connection_error');
+    } finally {
+      setBusy(false);
+    }
+  }
   async function resetPassword() {
     const trimmed = email.trim();
     if (!auth || busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return;
@@ -300,9 +345,12 @@ export function Account() {
     setError(false);
     setAuthIssue(null);
     setSent(false);
+    setResent(false);
     setResetSent(false);
     try {
-      const result = await auth.auth.resetPasswordForEmail(trimmed);
+      const result = await auth.auth.resetPasswordForEmail(trimmed, {
+        redirectTo: resetRedirectUrl,
+      });
       if (result.error) {
         const detail = result.error as { name?: string; message?: string };
         if (
@@ -369,11 +417,25 @@ export function Account() {
             {c(authIssue ?? 'account.signin_failed_check_your_details_and_connection')}
           </Notice>
         )}
-        {sent && (
+        {(sent || authIssue === 'account.auth_email_not_confirmed') && (
           <View style={accountStyles.infoBanner}>
-            <Text style={accountStyles.infoBannerText}>
-              {c('account.check_your_email_to_confirm_your_account')}
-            </Text>
+            {sent && (
+              <Text style={accountStyles.infoBannerText}>
+                {c('account.check_your_email_to_confirm_your_account')}
+              </Text>
+            )}
+            {resent && (
+              <Text style={accountStyles.infoBannerText}>{c('account.confirmation_resent')}</Text>
+            )}
+            {/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && (
+              <Button
+                title={c('account.resend_confirmation')}
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onPress={() => void resendConfirmation()}
+              />
+            )}
           </View>
         )}
         {resetSent && (
@@ -427,8 +489,12 @@ export function Account() {
       <View style={accountStyles.sessionStrip}>
         <View style={accountStyles.roleBadge}>
           <View style={accountStyles.roleDot} />
-          <Text style={accountStyles.roleBadgeText}>
-            {role === 'mechanic' ? c('ui.mechanic_mode') : c('ui.customer_mode')}
+          <Text style={accountStyles.roleBadgeText} numberOfLines={1}>
+            {userProfile?.fullName
+              ? `${userProfile.fullName} · ${role === 'mechanic' ? c('ui.mechanic_mode') : c('ui.customer_mode')}`
+              : role === 'mechanic'
+                ? c('ui.mechanic_mode')
+                : c('ui.customer_mode')}
           </Text>
         </View>
         <View style={accountStyles.sessionActions}>
@@ -469,6 +535,17 @@ export function Account() {
           <Button title={c('account.try_again')} onPress={() => setRetry((value) => value + 1)} />
         </Card>
       )}
+      {verifiedUserId === session.user.id && role === 'onboarding' && (
+        <Onboarding
+          api={api}
+          email={session.user.email}
+          onComplete={(completed) => {
+            setUserProfile(completed);
+            setWalletSandbox(completed.walletSandbox);
+            setRole(completed.role);
+          }}
+        />
+      )}
       {verifiedUserId === session.user.id && (role === 'customer' || role === 'mechanic') && (
         <JobUpdates key={session.user.id} token={session.access_token}>
           {role === 'customer' ? (
@@ -507,6 +584,7 @@ const accountStyles = StyleSheet.create({
     borderRadius: 12,
     paddingHorizontal: 14,
     paddingVertical: 10,
+    gap: 8,
   },
   infoBannerText: {
     color: palette.primary,
