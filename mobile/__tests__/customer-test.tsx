@@ -340,3 +340,29 @@ it('shows past completed/paid work engagements in Job history without active job
   expect(ui.getByText('paid')).toBeOnTheScreen();
   expect(ui.queryByText('open')).toBeNull();
 });
+
+it('auto-selects the saved vehicle and shows clear hints until all fields are ready', async () => {
+  const api = customerApi();
+  jest
+    .mocked(Location.requestForegroundPermissionsAsync)
+    .mockResolvedValue({ granted: true } as Location.LocationPermissionResponse);
+  jest.mocked(Location.getCurrentPositionAsync).mockResolvedValue({
+    coords: { latitude: 23.75, longitude: 90.37 },
+  } as Location.LocationObject);
+
+  const ui = await render(
+    <AppLocaleProvider initialLanguage="en">
+      <Customer api={api} expired={jest.fn()} />
+    </AppLocaleProvider>,
+  );
+  await waitFor(() => expect(ui.getByText('No requests yet.')).toBeOnTheScreen());
+  await fireEvent.press(ui.getByRole('button', { name: 'Request help' }));
+
+  expect(ui.getByText('Select a quick issue or enter the service needed above.')).toBeOnTheScreen();
+  await fireEvent.changeText(ui.getByLabelText('Service needed'), 'flat_tire');
+  expect(ui.getByText('Describe the problem above before sending.')).toBeOnTheScreen();
+  await fireEvent.changeText(ui.getByLabelText('Describe the problem'), 'Tire flat near Mirpur');
+  expect(ui.getByText('Tap "Use my current location" above to set your pickup.')).toBeOnTheScreen();
+  await fireEvent.press(ui.getByRole('button', { name: 'Use my current location' }));
+  await waitFor(() => expect(ui.getByRole('button', { name: 'Send request' })).toBeEnabled());
+});
