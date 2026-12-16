@@ -294,6 +294,32 @@ export const english = {
   'update.failed': 'Could not install automatically. Try again or open the download link.',
   'update.open_browser': 'Open in browser',
   'update.retry': 'Try again',
+  'profile.button': 'Profile',
+  'profile.back': 'Back',
+  'profile.title': 'Update profile',
+  'profile.subtitle': 'Keep your contact details and service area up to date.',
+  'profile.email_label': 'Account email',
+  'profile.role_label': 'Account type',
+  'profile.save': 'Save changes',
+  'profile.saving': 'Saving…',
+  'profile.saved': 'Profile updated successfully.',
+  'profile.save_failed': 'Could not update your profile. Check your details and try again.',
+  'profile.validation_error':
+    'Enter your full name, a valid phone number (8–20 digits), and your city or area.',
+  'profile.danger_title': 'Delete account',
+  'profile.danger_body':
+    'Permanently delete your Mistri profile and login credentials from both databases. You will need to create a new account to sign in again.',
+  'profile.delete_button': 'Delete my account',
+  'profile.deleting': 'Deleting account…',
+  'profile.delete_confirm_title': 'Delete account permanently?',
+  'profile.delete_confirm_body':
+    'This permanently removes your Mistri profile and login account. You cannot sign in again without creating a new account.',
+  'profile.delete_confirm_yes': 'Yes, delete permanently',
+  'profile.delete_cancel': 'Cancel',
+  'profile.delete_active_job': 'Finish or cancel your active job before deleting your account.',
+  'profile.delete_failed': 'Could not delete your account right now. Please try again.',
+  'account.account_deleted_notice':
+    'Your account has been permanently deleted. Create a new account if you want to use Mistri again.',
 } as const;
 export type TranslationKey = keyof typeof english;
 export const bangla: Partial<Record<TranslationKey, string>> = {
@@ -584,6 +610,31 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'update.failed': 'স্বয়ংক্রিয়ভাবে ইনস্টল করা যায়নি। আবার চেষ্টা করুন বা ব্রাউজারে খুলুন।',
   'update.open_browser': 'ব্রাউজারে খুলুন',
   'update.retry': 'আবার চেষ্টা',
+  'profile.button': 'প্রোফাইল',
+  'profile.back': 'ফিরে যান',
+  'profile.title': 'প্রোফাইল আপডেট করুন',
+  'profile.subtitle': 'আপনার যোগাযোগের তথ্য ও এলাকার ঠিকানা হালনাগাদ রাখুন।',
+  'profile.email_label': 'অ্যাকাউন্ট ইমেইল',
+  'profile.role_label': 'অ্যাকাউন্টের ধরন',
+  'profile.save': 'পরিবর্তন সংরক্ষণ করুন',
+  'profile.saving': 'সংরক্ষণ হচ্ছে…',
+  'profile.saved': 'প্রোফাইল সফলভাবে আপডেট হয়েছে।',
+  'profile.save_failed': 'প্রোফাইল আপডেট হয়নি। তথ্য যাচাই করে আবার চেষ্টা করুন।',
+  'profile.validation_error': 'আপনার পুরো নাম, সঠিক মোবাইল নম্বর এবং শহর বা এলাকার নাম দিন।',
+  'profile.danger_title': 'অ্যাকাউন্ট মুছে ফেলুন',
+  'profile.danger_body':
+    'আপনার মিস্ত্রি প্রোফাইল ও লগইন অ্যাকাউন্ট দুটি ডেটাবেস থেকেই স্থায়ীভাবে মুছে যাবে। আবার ব্যবহার করতে নতুন অ্যাকাউন্ট তৈরি করতে হবে।',
+  'profile.delete_button': 'আমার অ্যাকাউন্ট মুছুন',
+  'profile.deleting': 'অ্যাকাউন্ট মুছে ফেলা হচ্ছে…',
+  'profile.delete_confirm_title': 'স্থায়ীভাবে অ্যাকাউন্ট মুছবেন?',
+  'profile.delete_confirm_body':
+    'এতে আপনার মিস্ত্রি প্রোফাইল ও লগইন তথ্য স্থায়ীভাবে মুছে যাবে। নতুন অ্যাকাউন্ট তৈরি ছাড়া আর লগইন করা যাবে না।',
+  'profile.delete_confirm_yes': 'হ্যাঁ, স্থায়ীভাবে মুছুন',
+  'profile.delete_cancel': 'বাতিল',
+  'profile.delete_active_job': 'অ্যাকাউন্ট মোছার আগে আপনার চলমান কাজটি সম্পন্ন বা বাতিল করুন।',
+  'profile.delete_failed': 'এই মুহূর্তে অ্যাকাউন্ট মুছে ফেলা যায়নি। আবার চেষ্টা করুন।',
+  'account.account_deleted_notice':
+    'আপনার অ্যাকাউন্ট স্থায়ীভাবে মুছে ফেলা হয়েছে। আবার মিস্ত্রি ব্যবহার করতে নতুন অ্যাকাউন্ট তৈরি করুন।',
 };
 export type AppLanguage = 'en' | 'bn';
 function nest(messages: Partial<Record<TranslationKey, string>>) {

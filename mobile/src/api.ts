@@ -1,4 +1,4 @@
-export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH';
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 export type Vehicle = {
   id: string;
@@ -209,6 +209,8 @@ export function createApi(
           } else {
             throw new ApiError(response.status);
           }
+        } else if (response.status === 204) {
+          return null;
         } else {
           return await response.json();
         }
