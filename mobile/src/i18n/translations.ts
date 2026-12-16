@@ -244,6 +244,13 @@ export const english = {
   'update.now': 'Update now',
   'update.later': 'Later',
   'update.version_label': 'Version',
+  'update.ota_badge': 'Instant app update',
+  'update.downloading': 'Downloading update…',
+  'update.installing': 'Installing update…',
+  'update.restarting': 'Applying update & restarting…',
+  'update.failed': 'Could not install automatically. Try again or open the download link.',
+  'update.open_browser': 'Open in browser',
+  'update.retry': 'Try again',
 } as const;
 export type TranslationKey = keyof typeof english;
 export const bangla: Partial<Record<TranslationKey, string>> = {
@@ -487,6 +494,13 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'update.now': 'এখনই আপডেট করুন',
   'update.later': 'পরে',
   'update.version_label': 'সংস্করণ',
+  'update.ota_badge': 'তাৎক্ষণিক অ্যাপ আপডেট',
+  'update.downloading': 'আপডেট ডাউনলোড হচ্ছে…',
+  'update.installing': 'আপডেট ইনস্টল হচ্ছে…',
+  'update.restarting': 'আপডেট প্রয়োগ করে রিস্টার্ট হচ্ছে…',
+  'update.failed': 'স্বয়ংক্রিয়ভাবে ইনস্টল করা যায়নি। আবার চেষ্টা করুন বা ব্রাউজারে খুলুন।',
+  'update.open_browser': 'ব্রাউজারে খুলুন',
+  'update.retry': 'আবার চেষ্টা',
 };
 export type AppLanguage = 'en' | 'bn';
 function nest(messages: Partial<Record<TranslationKey, string>>) {
