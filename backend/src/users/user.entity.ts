@@ -15,6 +15,15 @@ export class User {
   @Column({ type: 'varchar', length: 32, nullable: true })
   phone!: string | null;
 
+  @Column({ name: 'full_name', type: 'varchar', length: 120, nullable: true })
+  fullName!: string | null;
+
+  @Column({ name: 'city_area', type: 'varchar', length: 120, nullable: true })
+  cityArea!: string | null;
+
+  @Column({ name: 'onboarding_completed', type: 'boolean', default: false })
+  onboardingCompleted!: boolean;
+
   @Column({ type: 'enum', enum: UserRole, enumName: 'user_role_enum', default: UserRole.CUSTOMER })
   role!: UserRole;
 
