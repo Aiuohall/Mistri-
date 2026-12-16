@@ -17,6 +17,14 @@ const validUrl = (value: string) => {
     return false;
   }
 };
+const configuredAuthRedirect = process.env.EXPO_PUBLIC_AUTH_REDIRECT_URL?.trim() ?? '';
+const configuredResetRedirect = process.env.EXPO_PUBLIC_RESET_REDIRECT_URL?.trim() ?? '';
+export const authRedirectUrl = validUrl(configuredAuthRedirect)
+  ? configuredAuthRedirect
+  : 'https://mistri.aiuohall.dev/auth/confirm';
+export const resetRedirectUrl = validUrl(configuredResetRedirect)
+  ? configuredResetRedirect
+  : 'https://mistri.aiuohall.dev/reset-password';
 // Browser sessions remain in memory. Native refresh tokens use OS-protected storage.
 const memory = new Map<string, string>();
 const secureStoreOptions: SecureStore.SecureStoreOptions | undefined =
