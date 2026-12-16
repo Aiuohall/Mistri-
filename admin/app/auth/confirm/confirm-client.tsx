@@ -37,7 +37,7 @@ export function ConfirmClient({ initialStatus }: { initialStatus: ConfirmStatus 
             setting up your Customer or Mechanic profile.
           </p>
           <p className="controls">
-            <a className="button-link" href="mistri://auth/confirm">
+            <a className="button-link" href="mistri://">
               Open Mistri App
             </a>
           </p>
@@ -62,7 +62,7 @@ export function ConfirmClient({ initialStatus }: { initialStatus: ConfirmStatus 
             sign in, or request a fresh confirmation email.
           </p>
           <p className="controls">
-            <a className="button-link" href="mistri://auth/confirm">
+            <a className="button-link" href="mistri://">
               Return to Mistri App
             </a>
           </p>
