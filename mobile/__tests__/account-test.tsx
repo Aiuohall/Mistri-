@@ -14,6 +14,8 @@ jest.mock('../src/auth', () => ({
       getSession: jest.fn(),
       onAuthStateChange: jest.fn(),
       resetPasswordForEmail: jest.fn(),
+      signInWithPassword: jest.fn(),
+      signUp: jest.fn(),
       signOut: jest.fn(),
       startAutoRefresh: jest.fn(),
       stopAutoRefresh: jest.fn(),
@@ -38,6 +40,16 @@ beforeEach(() => {
   fetchMock.mockReset();
   jest.mocked(client.getSession).mockResolvedValue({ data: { session }, error: null });
   jest.mocked(client.signOut).mockResolvedValue({ error: null });
+  jest
+    .mocked(client.signInWithPassword)
+    .mockResolvedValue({ data: { session: null, user: null }, error: null } as unknown as Awaited<
+      ReturnType<typeof client.signInWithPassword>
+    >);
+  jest
+    .mocked(client.signUp)
+    .mockResolvedValue({ data: { session: null, user: null }, error: null } as unknown as Awaited<
+      ReturnType<typeof client.signUp>
+    >);
   jest
     .mocked(client.resetPasswordForEmail)
     .mockResolvedValue({ data: {}, error: null } as Awaited<
@@ -128,4 +140,54 @@ it('sends a password reset email from the sign-in screen', async () => {
     ).toBeOnTheScreen(),
   );
   expect(client.resetPasswordForEmail).toHaveBeenCalledWith('driver@example.com');
+});
+
+it('keeps Sign in and Create account enabled before typing and navigates cleanly to sign-up', async () => {
+  jest.mocked(client.getSession).mockResolvedValue({ data: { session: null }, error: null });
+  const ui = await account();
+  await waitFor(() => expect(ui.getByRole('button', { name: 'Create account' })).toBeOnTheScreen());
+
+  expect(ui.getByRole('button', { name: 'Sign in' })).toBeEnabled();
+  expect(ui.getByRole('button', { name: 'Create account' })).toBeEnabled();
+
+  await fireEvent.press(ui.getByRole('button', { name: 'Sign in' }));
+  expect(ui.getByText('Enter your email and password to sign in.')).toBeOnTheScreen();
+  expect(client.signInWithPassword).not.toHaveBeenCalled();
+
+  await fireEvent.press(ui.getByRole('button', { name: 'Create account' }));
+  expect(ui.getByLabelText('Confirm password')).toBeOnTheScreen();
+  expect(ui.getByRole('button', { name: 'Create account' })).toBeEnabled();
+
+  await fireEvent.changeText(ui.getByLabelText('Email'), 'newdriver@example.com');
+  await fireEvent.changeText(ui.getByLabelText('Password'), 'short');
+  await fireEvent.press(ui.getByRole('button', { name: 'Create account' }));
+  expect(ui.getByText('Password must be at least 8 characters long.')).toBeOnTheScreen();
+
+  await fireEvent.changeText(ui.getByLabelText('Password'), 'StrongPass123');
+  await fireEvent.changeText(ui.getByLabelText('Confirm password'), 'Mismatch123');
+  await fireEvent.press(ui.getByRole('button', { name: 'Create account' }));
+  expect(ui.getByText('Passwords do not match. Re-enter the same password.')).toBeOnTheScreen();
+
+  await fireEvent.changeText(ui.getByLabelText('Confirm password'), 'StrongPass123');
+  await fireEvent.press(ui.getByRole('button', { name: 'Create account' }));
+
+  await waitFor(() =>
+    expect(ui.getByText('Check your email to confirm your account.')).toBeOnTheScreen(),
+  );
+  expect(client.signUp).toHaveBeenCalledWith({
+    email: 'newdriver@example.com',
+    password: 'StrongPass123',
+  });
+});
+
+it('recovers automatically when /auth/me hits a cold-start 503 on first open', async () => {
+  fetchMock
+    .mockResolvedValueOnce({ ok: false, status: 503 })
+    .mockResolvedValueOnce({ ok: true, json: async () => ({ role: 'customer' }) });
+
+  const ui = await account();
+  await waitFor(() => expect(ui.getByText('Customer area')).toBeOnTheScreen(), {
+    timeout: 5000,
+  });
+  expect(ui.queryByText('Unable to load your account.')).toBeNull();
 });

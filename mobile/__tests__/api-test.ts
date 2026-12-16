@@ -8,6 +8,7 @@ import {
   isNearbyMechanic,
   isVehicle,
   readList,
+  warmUpApi,
 } from '../src/api';
 
 describe('API transport', () => {
@@ -59,6 +60,36 @@ describe('API transport', () => {
     await expect(
       createApi('https://api.example.com', async () => 'token')('/vehicles'),
     ).rejects.toEqual(new ApiError(status));
+  });
+
+  it('retries idempotent GET requests across cold-start gateway and network failures', async () => {
+    fetchMock
+      .mockRejectedValueOnce(new Error('AbortError'))
+      .mockResolvedValueOnce({ ok: false, status: 503 })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ role: 'customer' }) });
+
+    const api = createApi('https://api.example.com', async () => 'token', { retryDelayMs: 0 });
+    await expect(api('/auth/me')).resolves.toEqual({ role: 'customer' });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not auto-retry non-GET mutations on transient failures', async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 503 });
+    const api = createApi('https://api.example.com', async () => 'token', { retryDelayMs: 0 });
+
+    await expect(api('/vehicles', { label: 'Bike', type: 'motorcycle' })).rejects.toEqual(
+      new ApiError(503),
+    );
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a lightweight health pre-warm ping on startup', async () => {
+    fetchMock.mockResolvedValue({ ok: true, json: async () => ({ status: 'ok' }) });
+    warmUpApi('https://api.example.com/', true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.example.com/health',
+      expect.objectContaining({ method: 'GET' }),
+    );
   });
 });
 

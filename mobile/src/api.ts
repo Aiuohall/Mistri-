@@ -111,25 +111,103 @@ export class ApiError extends Error {
   }
 }
 
-export function createApi(base: string, token: () => Promise<string | undefined>) {
+export interface ApiOptions {
+  timeoutMs?: number;
+  getRetries?: number;
+  retryDelayMs?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 25_000;
+const DEFAULT_GET_RETRIES = 2;
+const DEFAULT_RETRY_DELAY_MS = 1_500;
+const RETRYABLE_GATEWAY_STATUSES = new Set([502, 503, 504]);
+const WARMUP_COOLDOWN_MS = 10 * 60 * 1000;
+const WARMUP_TIMEOUT_MS = 65_000;
+
+let lastWarmUpAt = 0;
+
+function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export function warmUpApi(base: string, force = false): void {
+  if (!base || typeof fetch !== 'function') return;
+  const now = Date.now();
+  if (!force && now - lastWarmUpAt < WARMUP_COOLDOWN_MS) return;
+  lastWarmUpAt = now;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), WARMUP_TIMEOUT_MS);
+  void fetch(base.replace(/\/$/, '') + '/health', {
+    method: 'GET',
+    signal: controller.signal,
+    headers: { Accept: 'application/json' },
+  })
+    .catch(() => {
+      lastWarmUpAt = 0;
+    })
+    .finally(() => clearTimeout(timer));
+}
+
+export function createApi(
+  base: string,
+  token: () => Promise<string | undefined>,
+  options: ApiOptions = {},
+) {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxGetRetries = options.getRetries ?? DEFAULT_GET_RETRIES;
+  const retryDelayMs = options.retryDelayMs ?? DEFAULT_RETRY_DELAY_MS;
+
   return async (path: string, body?: object, method?: HttpMethod): Promise<unknown> => {
-    const accessToken = await token();
-    if (!accessToken) throw new ApiError(401);
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 15000);
     const httpMethod: HttpMethod = method ?? (body ? 'POST' : 'GET');
-    try {
-      const response = await fetch(base.replace(/\/$/, '') + path, {
-        method: httpMethod,
-        signal: controller.signal,
-        headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
-      if (!response.ok) throw new ApiError(response.status);
-      return await response.json();
-    } finally {
-      clearTimeout(timer);
+    const maxAttempts = httpMethod === 'GET' ? 1 + maxGetRetries : 1;
+    const url = base.replace(/\/$/, '') + path;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const accessToken = await token();
+      if (!accessToken) throw new ApiError(401);
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      let response: Response;
+      try {
+        response = await fetch(url, {
+          method: httpMethod,
+          signal: controller.signal,
+          headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        });
+      } catch (error) {
+        clearTimeout(timer);
+        if (attempt + 1 < maxAttempts) {
+          await sleep(retryDelayMs * (attempt + 1));
+          continue;
+        }
+        throw error;
+      }
+
+      let retryableFailure = false;
+      try {
+        if (!response.ok) {
+          if (RETRYABLE_GATEWAY_STATUSES.has(response.status) && attempt + 1 < maxAttempts) {
+            retryableFailure = true;
+          } else {
+            throw new ApiError(response.status);
+          }
+        } else {
+          return await response.json();
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+
+      if (retryableFailure) {
+        await sleep(retryDelayMs * (attempt + 1));
+      }
     }
+
+    throw new ApiError(503);
   };
 }
 

@@ -28,12 +28,15 @@ export function Account() {
   const [walletSandbox, setWalletSandbox] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [authIssue, setAuthIssue] = useState<TranslationKey | null>(null);
   const [sent, setSent] = useState(false);
   const [resetSent, setResetSent] = useState(false);
   const [retry, setRetry] = useState(0);
+  const [wakingServer, setWakingServer] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushError, setPushError] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
@@ -41,7 +44,16 @@ export function Account() {
     () =>
       createApi(apiUrl, async () => {
         const current = (await auth?.auth.getSession())?.data.session;
-        return current && current.user.id === session?.user.id ? current.access_token : undefined;
+        if (!current || current.user.id !== session?.user.id) return undefined;
+        const expiresSoon =
+          typeof current.expires_at === 'number' &&
+          current.expires_at * 1000 <= Date.now() + 30_000;
+        if (expiresSoon && typeof auth?.auth.refreshSession === 'function') {
+          const refreshed = await auth.auth.refreshSession().catch(() => null);
+          const next = refreshed?.data.session;
+          if (next && next.user.id === session?.user.id) return next.access_token;
+        }
+        return current.access_token;
       }),
     [session?.user.id],
   );
@@ -85,11 +97,17 @@ export function Account() {
   useEffect(() => {
     let active = true;
     setRole('loading');
+    setWakingServer(false);
     setVerifiedUserId(null);
-    if (session)
+    let slowTimer: ReturnType<typeof setTimeout> | undefined;
+    if (session) {
+      slowTimer = setTimeout(() => {
+        if (active) setWakingServer(true);
+      }, 4_000);
       api('/auth/me')
         .then((profile) => {
           if (active) {
+            setWakingServer(false);
             const nextRole =
               profile && typeof profile === 'object' && 'role' in profile ? profile.role : null;
             if (nextRole === 'customer' || nextRole === 'mechanic') {
@@ -108,14 +126,20 @@ export function Account() {
         })
         .catch((error) => {
           if (active) {
+            setWakingServer(false);
             if (error instanceof ApiError && error.status === 401) {
               setSession(null);
               void auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
             } else setRole('error');
           }
+        })
+        .finally(() => {
+          if (slowTimer) clearTimeout(slowTimer);
         });
+    }
     return () => {
       active = false;
+      if (slowTimer) clearTimeout(slowTimer);
     };
   }, [session?.user.id, api, retry]);
   useEffect(() => {
@@ -162,6 +186,8 @@ export function Account() {
   async function signOut() {
     setSession(null);
     setPassword('');
+    setConfirmPassword('');
+    setAuthMode('signin');
     setVerifiedUserId(null);
     void stopMechanicBackgroundLocation();
     try {
@@ -171,6 +197,65 @@ export function Account() {
     } catch {
       setError(true);
     }
+  }
+  function switchAuthMode(next: 'signin' | 'signup') {
+    setAuthMode(next);
+    setConfirmPassword('');
+    setError(false);
+    setAuthIssue(null);
+    setSent(false);
+    setResetSent(false);
+  }
+  function handleEmailChange(value: string) {
+    setEmail(value);
+    if (error) setError(false);
+    if (authIssue) setAuthIssue(null);
+  }
+  function handlePasswordChange(value: string) {
+    setPassword(value);
+    if (error) setError(false);
+    if (authIssue) setAuthIssue(null);
+  }
+  function handleConfirmPasswordChange(value: string) {
+    setConfirmPassword(value);
+    if (error) setError(false);
+    if (authIssue) setAuthIssue(null);
+  }
+  function submitAuth() {
+    if (busy) return;
+    const trimmed = email.trim();
+    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    setError(false);
+    setAuthIssue(null);
+    setSent(false);
+    setResetSent(false);
+
+    if (authMode === 'signin') {
+      if (!trimmed || !password) {
+        setAuthIssue('account.auth_enter_email_password');
+        return;
+      }
+      if (!emailPattern.test(trimmed)) {
+        setAuthIssue('account.auth_invalid_email');
+        return;
+      }
+      void signIn(false);
+      return;
+    }
+
+    if (!emailPattern.test(trimmed)) {
+      setAuthIssue('account.auth_invalid_email');
+      return;
+    }
+    if (password.length < 8) {
+      setAuthIssue('account.auth_password_too_short');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setAuthIssue('account.auth_passwords_mismatch');
+      return;
+    }
+    void signIn(true);
   }
   async function signIn(register: boolean) {
     if (!auth || busy) return;
@@ -186,6 +271,7 @@ export function Account() {
       if (result.error) throw result.error;
       if (result.data.session) setSession(result.data.session);
       setPassword('');
+      setConfirmPassword('');
       setSent(register && !result.data.session);
     } catch (failure) {
       const detail = failure as { code?: string; name?: string; message?: string };
@@ -245,13 +331,17 @@ export function Account() {
     return (
       <Card style={accountStyles.authCard}>
         <View style={accountStyles.authIntro}>
-          <Heading>{c('account.welcome')}</Heading>
-          <Text style={styles.subtitle}>{c('home.tagline')}</Text>
+          <Heading>
+            {c(authMode === 'signup' ? 'account.create_account' : 'account.welcome')}
+          </Heading>
+          <Text style={styles.subtitle}>
+            {c(authMode === 'signup' ? 'account.signup_subtitle' : 'home.tagline')}
+          </Text>
         </View>
         <Field
           label={c('account.email')}
           value={email}
-          onChangeText={setEmail}
+          onChangeText={handleEmailChange}
           keyboardType="email-address"
           autoCapitalize="none"
           autoComplete="email"
@@ -259,11 +349,21 @@ export function Account() {
         <Field
           label={c('account.password')}
           value={password}
-          onChangeText={setPassword}
+          onChangeText={handlePasswordChange}
           secureTextEntry
           autoCapitalize="none"
-          autoComplete="current-password"
+          autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
         />
+        {authMode === 'signup' && (
+          <Field
+            label={c('account.confirm_password')}
+            value={confirmPassword}
+            onChangeText={handleConfirmPasswordChange}
+            secureTextEntry
+            autoCapitalize="none"
+            autoComplete="new-password"
+          />
+        )}
         {(error || authIssue) && (
           <Notice>
             {c(authIssue ?? 'account.signin_failed_check_your_details_and_connection')}
@@ -282,24 +382,43 @@ export function Account() {
           </View>
         )}
         <View style={accountStyles.authActions}>
-          <Button
-            title={c('account.sign_in')}
-            variant="primary"
-            disabled={busy || !email.trim() || !password}
-            onPress={() => void signIn(false)}
-          />
-          <Button
-            title={c('account.create_account')}
-            variant="secondary"
-            disabled={busy || !email.trim() || password.length < 8}
-            onPress={() => void signIn(true)}
-          />
-          <Button
-            title={c('account.forgot_password')}
-            variant="ghost"
-            disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}
-            onPress={() => void resetPassword()}
-          />
+          {authMode === 'signin' ? (
+            <>
+              <Button
+                title={c('account.sign_in')}
+                variant="primary"
+                disabled={busy}
+                onPress={submitAuth}
+              />
+              <Button
+                title={c('account.create_account')}
+                variant="secondary"
+                disabled={busy}
+                onPress={() => switchAuthMode('signup')}
+              />
+              <Button
+                title={c('account.forgot_password')}
+                variant="ghost"
+                disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}
+                onPress={() => void resetPassword()}
+              />
+            </>
+          ) : (
+            <>
+              <Button
+                title={c('account.create_account')}
+                variant="primary"
+                disabled={busy}
+                onPress={submitAuth}
+              />
+              <Button
+                title={c('account.back_to_sign_in')}
+                variant="secondary"
+                disabled={busy}
+                onPress={() => switchAuthMode('signin')}
+              />
+            </>
+          )}
         </View>
       </Card>
     );
@@ -338,6 +457,7 @@ export function Account() {
       {role === 'loading' && (
         <Card>
           <Text style={styles.mutedText}>{c('account.checking_account')}</Text>
+          {wakingServer && <Text style={styles.mutedText}>{c('account.waking_server')}</Text>}
         </Card>
       )}
       {role === 'denied' && (

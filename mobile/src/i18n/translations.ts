@@ -51,6 +51,13 @@ export const english = {
     'This password does not meet the project’s password rules. Choose a stronger password.',
   'account.auth_unknown_error':
     'The sign-in service rejected this request. Check the account in Supabase Authentication → Users.',
+  'account.auth_enter_email_password': 'Enter your email and password to sign in.',
+  'account.auth_invalid_email': 'Enter a valid email address.',
+  'account.auth_password_too_short': 'Password must be at least 8 characters long.',
+  'account.auth_passwords_mismatch': 'Passwords do not match. Re-enter the same password.',
+  'account.signup_subtitle': 'Enter your email and choose a password of at least 8 characters.',
+  'account.confirm_password': 'Confirm password',
+  'account.back_to_sign_in': 'Already have an account? Sign in',
   'account.check_your_email_to_confirm_your_account': 'Check your email to confirm your account.',
   'account.sign_in': 'Sign in',
   'account.create_account': 'Create account',
@@ -60,6 +67,7 @@ export const english = {
   'account.sign_out': 'Sign out',
   'account.please_try_again': 'Please try again.',
   'account.checking_account': 'Checking account…',
+  'account.waking_server': 'Waking up server — first load of the day can take up to a minute…',
   'account.this_app_currently_supports_customer_accounts':
     'This app currently supports customer and mechanic accounts.',
   'account.unable_to_load_your_account': 'Unable to load your account.',
@@ -288,6 +296,13 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
     'এই পাসওয়ার্ডটি প্রকল্পের নিয়ম পূরণ করছে না। আরও শক্তিশালী পাসওয়ার্ড দিন।',
   'account.auth_unknown_error':
     'সাইন ইন সেবা অনুরোধটি গ্রহণ করেনি। Supabase Authentication → Users-এ অ্যাকাউন্টটি দেখুন।',
+  'account.auth_enter_email_password': 'সাইন ইন করতে আপনার ইমেইল ও পাসওয়ার্ড দিন।',
+  'account.auth_invalid_email': 'সঠিক ইমেইল ঠিকানা দিন।',
+  'account.auth_password_too_short': 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।',
+  'account.auth_passwords_mismatch': 'পাসওয়ার্ড দুটি মেলেনি। একই পাসওয়ার্ড আবার দিন।',
+  'account.signup_subtitle': 'আপনার ইমেইল দিন এবং কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড বেছে নিন।',
+  'account.confirm_password': 'পাসওয়ার্ড নিশ্চিত করুন',
+  'account.back_to_sign_in': 'অ্যাকাউন্ট আছে? সাইন ইন করুন',
   'account.check_your_email_to_confirm_your_account': 'অ্যাকাউন্ট নিশ্চিত করতে ইমেইল দেখুন।',
   'account.sign_in': 'সাইন ইন',
   'account.create_account': 'অ্যাকাউন্ট তৈরি',
@@ -296,6 +311,7 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'account.sign_out': 'সাইন আউট',
   'account.please_try_again': 'আবার চেষ্টা করুন।',
   'account.checking_account': 'অ্যাকাউন্ট যাচাই হচ্ছে…',
+  'account.waking_server': 'সার্ভার চালু হচ্ছে — দিনের প্রথম লোডে এক মিনিট পর্যন্ত সময় লাগতে পারে…',
   'account.this_app_currently_supports_customer_accounts':
     'এই অ্যাপে বর্তমানে গ্রাহক ও মিস্ত্রি অ্যাকাউন্ট ব্যবহার করা যায়।',
   'account.unable_to_load_your_account': 'অ্যাকাউন্ট লোড হয়নি।',

@@ -22,6 +22,10 @@ export type AppUpdateNotice = {
 
 const SEMVER_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/;
 const CHECK_COOLDOWN_MS = 30 * 60 * 1000;
+const CHECK_TIMEOUT_MS = 25_000;
+const CHECK_MAX_ATTEMPTS = 3;
+const CHECK_RETRY_DELAY_MS = 2_500;
+const RETRYABLE_UPDATE_STATUSES = new Set([502, 503, 504]);
 
 export function parseSemver(version: string | null | undefined): [number, number, number] | null {
   if (typeof version !== 'string') return null;
@@ -117,27 +121,43 @@ export function AppUpdatePrompt({
     if (!currentVersion || !parseSemver(currentVersion)) return;
 
     let active = true;
-    const check = () => {
-      const now = Date.now();
-      if (now - lastCheckAtRef.current < CHECK_COOLDOWN_MS) return;
-      lastCheckAtRef.current = now;
+    let inFlight = false;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const check = (attempt = 0) => {
+      if (!active) return;
+      if (attempt === 0) {
+        const now = Date.now();
+        if (inFlight || now - lastCheckAtRef.current < CHECK_COOLDOWN_MS) return;
+        lastCheckAtRef.current = now;
+        inFlight = true;
+      }
+
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 8_000);
+      const timeout = setTimeout(() => controller.abort(), CHECK_TIMEOUT_MS);
       void fetch(apiUrl.replace(/\/$/, '') + '/app-version', {
         method: 'GET',
         signal: controller.signal,
         headers: { Accept: 'application/json' },
       })
         .then(async (response) => {
+          if (RETRYABLE_UPDATE_STATUSES.has(response.status)) {
+            throw new Error(`Retryable status ${response.status}`);
+          }
           if (!response.ok) return null;
           return (await response.json()) as unknown;
         })
         .then((payload) => {
+          inFlight = false;
           if (!active || !payload) return;
           const evaluated = evaluateAppUpdate(currentVersion, Platform.OS, payload);
           setNotice(evaluated);
         })
         .catch(() => {
+          if (active && attempt + 1 < CHECK_MAX_ATTEMPTS) {
+            retryTimer = setTimeout(() => check(attempt + 1), CHECK_RETRY_DELAY_MS * (attempt + 1));
+            return;
+          }
+          inFlight = false;
           // Reset cooldown on transient failure so returning to foreground can retry.
           lastCheckAtRef.current = 0;
         })
@@ -150,6 +170,7 @@ export function AppUpdatePrompt({
     });
     return () => {
       active = false;
+      if (retryTimer) clearTimeout(retryTimer);
       sub.remove();
     };
   }, [currentVersionOverride]);
