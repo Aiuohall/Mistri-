@@ -45,7 +45,7 @@ type ActiveUpdate =
 type InstallPhase = 'idle' | 'downloading' | 'installing' | 'error';
 
 const SEMVER_PATTERN = /^(\d+)\.(\d+)\.(\d+)$/;
-const CHECK_COOLDOWN_MS = 30 * 60 * 1000;
+const CHECK_COOLDOWN_MS = 5 * 60 * 1000;
 const CHECK_TIMEOUT_MS = 25_000;
 const CHECK_MAX_ATTEMPTS = 3;
 const CHECK_RETRY_DELAY_MS = 2_500;
