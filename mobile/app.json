@@ -3,6 +3,14 @@
     "name": "Mistri",
     "slug": "mistri",
     "version": "0.2.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/91b697ab-b4e2-4e67-b77b-9e7b8cf98ba4",
+      "checkAutomatically": "NEVER",
+      "fallbackToCacheTimeout": 0
+    },
     "orientation": "portrait",
     "scheme": "mistri",
     "userInterfaceStyle": "light",

@@ -1,5 +1,6 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import brandLogo from '../assets/icon.png';
 import { useAppLocale } from '../src/i18n/app-locale';
 import { Account } from '../src/account';
 import { Screen, palette } from '../src/ui';
@@ -16,7 +17,11 @@ export default function HomeScreen() {
       <View style={headerStyles.topBar}>
         <View style={headerStyles.brandRow}>
           <View style={headerStyles.logoBadge}>
-            <Text style={headerStyles.logoMark}>M</Text>
+            <Image
+              source={brandLogo}
+              accessibilityIgnoresInvertColors
+              style={headerStyles.logoImage}
+            />
           </View>
           <View style={headerStyles.brandTextWrap}>
             <Text accessibilityRole="header" style={headerStyles.title}>
@@ -64,18 +69,17 @@ const headerStyles = StyleSheet.create({
     flex: 1,
   },
   logoBadge: {
-    width: 40,
-    height: 40,
+    width: 42,
+    height: 42,
     borderRadius: 12,
-    backgroundColor: palette.primary,
+    backgroundColor: '#163C32',
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  logoMark: {
-    color: '#FFFFFF',
-    fontSize: 20,
-    fontWeight: '900',
-    letterSpacing: -0.5,
+  logoImage: {
+    width: 42,
+    height: 42,
   },
   brandTextWrap: {
     flex: 1,
