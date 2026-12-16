@@ -151,9 +151,13 @@ export function Customer({
     if (e instanceof ApiError && e.status === 401) expired();
     else setError(true);
   };
+  const applyVehicles = (list: Vehicle[]) => {
+    setVehicles(list);
+    setVehicleId((current) => (list.some((v) => v.id === current) ? current : (list[0]?.id ?? '')));
+  };
   const refresh = async () => {
     const [v, j] = await Promise.all([api('/vehicles'), api('/service-requests/mine')]);
-    setVehicles(readList(v, isVehicle));
+    applyVehicles(readList(v, isVehicle));
     setJobs(readList(j, isJob));
   };
   useEffect(() => {
@@ -161,7 +165,7 @@ export function Customer({
     Promise.all([api('/vehicles'), api('/service-requests/mine')])
       .then(([v, j]) => {
         if (active) {
-          setVehicles(readList(v, isVehicle));
+          applyVehicles(readList(v, isVehicle));
           setJobs(readList(j, isJob));
         }
       })
@@ -537,14 +541,24 @@ export function Customer({
           </Card>
           <Card>
             {!loading && !error && !vehicles.length && (
-              <Text style={styles.mutedText}>{c('customer.add_a_vehicle_first')}</Text>
+              <View style={customerStyles.missingBanner}>
+                <Text style={customerStyles.missingBannerText}>
+                  {c('customer.missing_vehicle_hint')}
+                </Text>
+                <Button
+                  title={c('customer.add_vehicle')}
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => changeTab('vehicle')}
+                />
+              </View>
             )}
             {vehicles.length > 0 && (
               <View style={styles.chipRow}>
                 {vehicles.map((v) => (
                   <SelectChip
                     key={v.id}
-                    title={(vehicleId === v.id ? '✓ ' : '') + v.label}
+                    title={v.label}
                     selected={vehicleId === v.id}
                     onPress={() => setVehicleId(v.id)}
                   />
@@ -618,6 +632,31 @@ export function Customer({
             <Text style={styles.mutedText}>
               {c('customer.review_your_location_before_sending_exact_pickup')}
             </Text>
+            {(() => {
+              const missingHint = !vehicles.some((v) => v.id === vehicleId)
+                ? c('customer.missing_vehicle_hint')
+                : !validText(service, 50)
+                  ? c('customer.missing_service_hint')
+                  : !validText(description, 1000)
+                    ? c('customer.missing_description_hint')
+                    : !point
+                      ? c('customer.missing_location_hint')
+                      : null;
+              if (!missingHint) return null;
+              return (
+                <View style={customerStyles.missingBanner}>
+                  <Text style={customerStyles.missingBannerText}>{missingHint}</Text>
+                  {!vehicles.length && (
+                    <Button
+                      title={c('customer.add_vehicle')}
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => changeTab('vehicle')}
+                    />
+                  )}
+                </View>
+              );
+            })()}
             <Button
               title={c('customer.send_request')}
               variant="primary"
@@ -1005,5 +1044,20 @@ const customerStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+  },
+  missingBanner: {
+    backgroundColor: palette.warningSoft,
+    borderWidth: 1,
+    borderColor: palette.warningBorder,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  missingBannerText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: palette.warningText,
+    lineHeight: 18,
   },
 });
