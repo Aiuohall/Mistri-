@@ -1,7 +1,9 @@
 'use client';
 
-import { type FormEvent, useEffect, useState } from 'react';
-import { completePasswordReset } from '../actions';
+import { type FormEvent, useActionState, useEffect, useState } from 'react';
+import { completePasswordReset, type ResetPasswordState } from '../actions';
+
+const INITIAL_STATE: ResetPasswordState = { status: 'idle' };
 
 export function ResetForm({
   initialTokenHash,
@@ -12,6 +14,7 @@ export function ResetForm({
   notice: string | null;
   updated: boolean;
 }) {
+  const [state, formAction, pending] = useActionState(completePasswordReset, INITIAL_STATE);
   const [accessToken, setAccessToken] = useState('');
   const [tokenHash, setTokenHash] = useState(initialTokenHash);
   const [ready, setReady] = useState(Boolean(initialTokenHash) || updated);
@@ -43,6 +46,13 @@ export function ResetForm({
     setReady(true);
   }, [initialTokenHash, updated]);
 
+  useEffect(() => {
+    if (state.sessionToken) {
+      setAccessToken(state.sessionToken);
+      setTokenHash('');
+    }
+  }, [state.sessionToken]);
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     if (password.length < 8 || password.length > 128) {
       event.preventDefault();
@@ -57,7 +67,7 @@ export function ResetForm({
     setClientNotice(null);
   }
 
-  if (updated) {
+  if (updated || state.status === 'updated') {
     return (
       <section className="signin">
         <img className="signin-logo" src="/logo.png" alt="Mistri" width={52} height={52} />
@@ -68,7 +78,7 @@ export function ResetForm({
           new password.
         </p>
         <p className="controls">
-          <a className="button-link" href="mistri://auth/confirm">
+          <a className="button-link" href="mistri://">
             Open Mistri App
           </a>
         </p>
@@ -80,8 +90,10 @@ export function ResetForm({
     );
   }
 
-  const hasToken = !hashError && Boolean(accessToken || tokenHash);
-  const alertMessage = clientNotice ?? notice;
+  const isFatal = hashError || (state.status === 'error' && state.fatal === true);
+  const hasToken = !isFatal && Boolean(accessToken || tokenHash);
+  const alertMessage =
+    clientNotice ?? (state.status === 'error' ? (state.message ?? null) : notice);
 
   return (
     <section className="signin">
@@ -97,18 +109,20 @@ export function ResetForm({
         <p className="meta">Checking recovery link…</p>
       ) : !hasToken ? (
         <>
-          <p className="meta">
-            This recovery link is missing or expired. Open the Mistri mobile app and tap “Forgot
-            password?” to request a fresh link.
-          </p>
+          {!alertMessage && (
+            <p className="meta">
+              This recovery link is missing or expired. Open the Mistri mobile app and tap “Forgot
+              password?” to request a fresh link.
+            </p>
+          )}
           <p className="controls">
-            <a className="button-link" href="mistri://auth/confirm">
+            <a className="button-link" href="mistri://">
               Open Mistri App
             </a>
           </p>
         </>
       ) : (
-        <form action={completePasswordReset} onSubmit={handleSubmit}>
+        <form action={formAction} onSubmit={handleSubmit}>
           <input type="hidden" name="accessToken" value={accessToken} />
           <input type="hidden" name="tokenHash" value={tokenHash} />
           <label>
@@ -120,6 +134,7 @@ export function ResetForm({
               minLength={8}
               maxLength={128}
               value={password}
+              disabled={pending}
               onChange={(event) => {
                 setPassword(event.target.value);
                 if (clientNotice) setClientNotice(null);
@@ -136,6 +151,7 @@ export function ResetForm({
               minLength={8}
               maxLength={128}
               value={confirmPassword}
+              disabled={pending}
               onChange={(event) => {
                 setConfirmPassword(event.target.value);
                 if (clientNotice) setClientNotice(null);
@@ -143,7 +159,7 @@ export function ResetForm({
               required
             />
           </label>
-          <button>Update password</button>
+          <button disabled={pending}>{pending ? 'Updating password…' : 'Update password'}</button>
         </form>
       )}
     </section>
