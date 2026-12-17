@@ -84,7 +84,7 @@ export const english = {
   'customer.nearby_map_title': 'Search area around you',
   'customer.nearby_map_attribution':
     'Map view uses device map tiles; mechanic list is distance-only for privacy.',
-  'customer.no_nearby_mechanics': 'No online mechanics found within 5 km.',
+  'customer.no_nearby_mechanics': 'No online mechanics found within 50 km.',
   'customer.distance_meters': 'm away',
   'customer.distance_km': 'km away',
   'customer.search_nearby_prompt': 'Use your current location to find online mechanics nearby.',
@@ -410,7 +410,7 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'customer.nearby_map_title': 'আপনার আশেপাশের এলাকা',
   'customer.nearby_map_attribution':
     'মানচিত্র ডিভাইসের টাইল ব্যবহার করে; গোপনীয়তার জন্য তালিকায় কেবল দূরত্ব দেখানো হয়।',
-  'customer.no_nearby_mechanics': '৫ কিমির মধ্যে কোনো অনলাইন মিস্ত্রি পাওয়া যায়নি।',
+  'customer.no_nearby_mechanics': '৫০ কিমির মধ্যে কোনো অনলাইন মিস্ত্রি পাওয়া যায়নি।',
   'customer.distance_meters': 'মি দূরে',
   'customer.distance_km': 'কিমি দূরে',
   'customer.search_nearby_prompt': 'কাছাকাছি অনলাইন মিস্ত্রি খুঁজতে বর্তমান অবস্থান ব্যবহার করুন।',
