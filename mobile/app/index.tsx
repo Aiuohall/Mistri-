@@ -1,3 +1,4 @@
+import { useLocalSearchParams } from 'expo-router';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import brandLogo from '../assets/icon.png';
@@ -7,6 +8,8 @@ import { Screen, palette } from '../src/ui';
 
 export default function HomeScreen() {
   const { language, setLanguage, t } = useAppLocale();
+  const params = useLocalSearchParams<{ confirmed?: string | string[] }>();
+  const confirmedParam = Array.isArray(params.confirmed) ? params.confirmed[0] : params.confirmed;
   const switchLanguage = language === 'en' ? 'bn' : 'en';
   const languageLabel = t(
     language === 'en' ? 'language.switchToBangla' : 'language.switchToEnglish',
@@ -39,7 +42,7 @@ export default function HomeScreen() {
           <Text style={headerStyles.langPillText}>{languageLabel}</Text>
         </Pressable>
       </View>
-      <Account />
+      <Account initialEmailConfirmed={confirmedParam === '1'} />
     </Screen>
   );
 }
