@@ -324,6 +324,8 @@ export const english = {
   'profile.delete_failed': 'Could not delete your account right now. Please try again.',
   'account.account_deleted_notice':
     'Your account has been permanently deleted. Create a new account if you want to use Mistri again.',
+  'account.auth_account_deleted':
+    'This account has been deleted or is no longer active. Create a new account to use Mistri.',
 } as const;
 export type TranslationKey = keyof typeof english;
 export const bangla: Partial<Record<TranslationKey, string>> = {
@@ -643,6 +645,8 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'profile.delete_failed': 'এই মুহূর্তে অ্যাকাউন্ট মুছে ফেলা যায়নি। আবার চেষ্টা করুন।',
   'account.account_deleted_notice':
     'আপনার অ্যাকাউন্ট স্থায়ীভাবে মুছে ফেলা হয়েছে। আবার মিস্ত্রি ব্যবহার করতে নতুন অ্যাকাউন্ট তৈরি করুন।',
+  'account.auth_account_deleted':
+    'এই অ্যাকাউন্টটি মুছে ফেলা হয়েছে অথবা আর সক্রিয় নেই। মিস্ত্রি ব্যবহার করতে নতুন অ্যাকাউন্ট তৈরি করুন।',
 };
 export type AppLanguage = 'en' | 'bn';
 function nest(messages: Partial<Record<TranslationKey, string>>) {
