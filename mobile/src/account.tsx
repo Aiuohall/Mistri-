@@ -146,6 +146,12 @@ export function Account() {
             setWakingServer(false);
             if (error instanceof ApiError && error.status === 401) {
               setSession(null);
+              setUserProfile(null);
+              setVerifiedUserId(null);
+              setProfileOpen(false);
+              setError(false);
+              setAuthIssue('account.auth_account_deleted');
+              void stopMechanicBackgroundLocation();
               void auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
             } else setRole('error');
           }
@@ -159,6 +165,29 @@ export function Account() {
       if (slowTimer) clearTimeout(slowTimer);
     };
   }, [session?.user.id, api, retry]);
+  useEffect(() => {
+    if (!session || !verifiedUserId || verifiedUserId !== session.user.id) return;
+    let active = true;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void api('/auth/me').catch((failure) => {
+        if (active && failure instanceof ApiError && failure.status === 401) {
+          setSession(null);
+          setUserProfile(null);
+          setVerifiedUserId(null);
+          setProfileOpen(false);
+          setError(false);
+          setAuthIssue('account.auth_account_deleted');
+          void stopMechanicBackgroundLocation();
+          void auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
+        }
+      });
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [api, session?.user.id, verifiedUserId]);
   useEffect(() => {
     setPushEnabled(false);
     setPushError(false);
@@ -300,6 +329,7 @@ export function Account() {
     setSent(false);
     setResent(false);
     setResetSent(false);
+    setAccountDeleted(false);
     try {
       const result = register
         ? await auth.auth.signUp({
@@ -367,6 +397,7 @@ export function Account() {
     setSent(false);
     setResent(false);
     setResetSent(false);
+    setAccountDeleted(false);
     try {
       const result = await auth.auth.resetPasswordForEmail(trimmed, {
         redirectTo: resetRedirectUrl,
