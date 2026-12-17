@@ -13,11 +13,14 @@ export class NearbyMechanicsQueryDto {
   @IsLongitude()
   longitude!: number;
 
-  @ApiPropertyOptional({ description: 'Search radius in metres. Defaults to 5000.', example: 3000 })
+  @ApiPropertyOptional({
+    description: 'Search radius in metres. Defaults to 50000 (full Dhaka test range).',
+    example: 50_000,
+  })
   @IsOptional()
   @Type(() => Number)
   @IsInt()
   @Min(100)
-  @Max(20_000)
+  @Max(50_000)
   radiusMeters?: number;
 }
