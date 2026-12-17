@@ -1,6 +1,6 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { Session } from '@supabase/supabase-js';
-import { Text } from 'react-native';
+import { AppState, Text } from 'react-native';
 import { Account } from '../src/account';
 import { auth } from '../src/auth';
 import { Customer } from '../src/customer';
@@ -101,13 +101,51 @@ it('keeps unsupported roles such as admin outside customer and mechanic routes',
   expect(Mechanic).not.toHaveBeenCalled();
 });
 
-it('returns to sign-in when the API rejects a restored session', async () => {
+it('returns to sign-in with a deleted-account notice when the API rejects a restored session', async () => {
   fetchMock.mockResolvedValue({ ok: false, status: 401 });
   const ui = await account();
   await waitFor(() => expect(ui.getByRole('button', { name: 'Sign in' })).toBeOnTheScreen());
+  expect(
+    ui.getByText(
+      'This account has been deleted or is no longer active. Create a new account to use Mistri.',
+    ),
+  ).toBeOnTheScreen();
   expect(Customer).not.toHaveBeenCalled();
   expect(Mechanic).not.toHaveBeenCalled();
   expect(client.signOut).toHaveBeenCalledWith({ scope: 'local' });
+});
+
+it('signs out immediately on foreground resume if the account was deleted in Supabase', async () => {
+  const listeners: Array<(state: string) => void> = [];
+  const originalAddEventListener = AppState.addEventListener;
+  AppState.addEventListener = jest.fn((_type, handler) => {
+    listeners.push(handler as (state: string) => void);
+    return { remove: jest.fn() };
+  }) as typeof AppState.addEventListener;
+
+  try {
+    fetchMock
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ role: 'customer' }) })
+      .mockResolvedValueOnce({ ok: false, status: 401 });
+
+    const ui = await account();
+    await waitFor(() => expect(ui.getByText('Customer area')).toBeOnTheScreen());
+
+    await act(async () => {
+      for (const listener of listeners) listener('active');
+    });
+
+    await waitFor(() =>
+      expect(
+        ui.getByText(
+          'This account has been deleted or is no longer active. Create a new account to use Mistri.',
+        ),
+      ).toBeOnTheScreen(),
+    );
+    expect(client.signOut).toHaveBeenCalledWith({ scope: 'local' });
+  } finally {
+    AppState.addEventListener = originalAddEventListener;
+  }
 });
 
 it('does not reuse a customer role when the authenticated user changes to a mechanic or admin', async () => {
