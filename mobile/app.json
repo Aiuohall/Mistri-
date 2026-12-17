@@ -2,7 +2,7 @@
   "expo": {
     "name": "Mistri",
     "slug": "mistri",
-    "version": "0.3.0",
+    "version": "0.4.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -22,7 +22,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.aiuohall.mistri",
-      "buildNumber": "3",
+      "buildNumber": "4",
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -32,12 +32,17 @@
     },
     "android": {
       "package": "com.aiuohall.mistri",
-      "versionCode": 3,
+      "versionCode": 4,
+      "icon": "./assets/icon.png",
       "permissions": ["android.permission.VIBRATE"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
+        "monochromeImage": "./assets/monochrome-icon.png",
         "backgroundColor": "#0B251E"
       }
+    },
+    "web": {
+      "favicon": "./assets/icon.png"
     },
     "plugins": [
       "expo-router",
@@ -54,6 +59,8 @@
       [
         "expo-notifications",
         {
+          "icon": "./assets/notification-icon.png",
+          "largeIcon": "./assets/icon.png",
           "color": "#0B251E",
           "sounds": ["./assets/sounds/new_job_alert.wav"]
         }
