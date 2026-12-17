@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { AppState, Image, StyleSheet, Text, View } from 'react-native';
+import { AppState, Image, Linking, StyleSheet, Text, View } from 'react-native';
 import brandLogo from '../assets/icon.png';
 import { apiUrl, auth, authRedirectUrl, resetRedirectUrl } from './auth';
 import { ApiError, createApi, type UserProfileSummary } from './api';
@@ -20,7 +20,16 @@ import { stopMechanicBackgroundLocation } from './mechanic-location';
 import { Button, Card, Field, Heading, Notice, palette, styles, useCopy } from './ui';
 import type { TranslationKey } from './i18n/translations';
 
-export function Account() {
+function isEmailConfirmedUrl(url: string | null | undefined): boolean {
+  if (!url) return false;
+  return /[?&]confirmed=1(?:&|#|$)/i.test(url) || /\/auth\/confirm(?:[/?#]|$)/i.test(url);
+}
+
+export function Account({
+  initialEmailConfirmed = false,
+}: {
+  initialEmailConfirmed?: boolean;
+} = {}) {
   const c = useCopy();
   const [session, setSession] = useState<Session | null>(null);
   const [restoring, setRestoring] = useState(true);
@@ -33,6 +42,7 @@ export function Account() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [pendingConfirmEmail, setPendingConfirmEmail] = useState('');
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -40,6 +50,7 @@ export function Account() {
   const [sent, setSent] = useState(false);
   const [resent, setResent] = useState(false);
   const [resetSent, setResetSent] = useState(false);
+  const [emailConfirmed, setEmailConfirmed] = useState(initialEmailConfirmed);
   const [retry, setRetry] = useState(0);
   const [wakingServer, setWakingServer] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
@@ -47,6 +58,25 @@ export function Account() {
   const [pushBusy, setPushBusy] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [accountDeleted, setAccountDeleted] = useState(false);
+
+  function clearAuthInputs() {
+    setEmail('');
+    setPassword('');
+    setConfirmPassword('');
+  }
+
+  function applyEmailConfirmedRedirect() {
+    setAuthMode('signin');
+    clearAuthInputs();
+    setPendingConfirmEmail('');
+    setError(false);
+    setAuthIssue(null);
+    setSent(false);
+    setResent(false);
+    setResetSent(false);
+    setAccountDeleted(false);
+    setEmailConfirmed(true);
+  }
   const api = useMemo(
     () =>
       createApi(apiUrl, async () => {
@@ -88,6 +118,10 @@ export function Account() {
     const { data } = auth.auth.onAuthStateChange((_event, next) => {
       setSession(next);
       setRestoring(false);
+      if (!next) {
+        clearAuthInputs();
+        setAuthMode('signin');
+      }
     });
     if (AppState.currentState === 'active') auth.auth.startAutoRefresh();
     const listener = AppState.addEventListener('change', (state) => {
@@ -99,6 +133,35 @@ export function Account() {
       data.subscription.unsubscribe();
       listener.remove();
       auth?.auth.stopAutoRefresh();
+    };
+  }, []);
+  useEffect(() => {
+    if (initialEmailConfirmed) {
+      applyEmailConfirmedRedirect();
+    }
+  }, [initialEmailConfirmed]);
+  useEffect(() => {
+    let active = true;
+    if (typeof Linking.getInitialURL === 'function') {
+      void Linking.getInitialURL()
+        .then((url) => {
+          if (active && isEmailConfirmedUrl(url)) {
+            applyEmailConfirmedRedirect();
+          }
+        })
+        .catch(() => undefined);
+    }
+    const sub =
+      typeof Linking.addEventListener === 'function'
+        ? Linking.addEventListener('url', ({ url }) => {
+            if (active && isEmailConfirmedUrl(url)) {
+              applyEmailConfirmedRedirect();
+            }
+          })
+        : null;
+    return () => {
+      active = false;
+      sub?.remove();
     };
   }, []);
   useEffect(() => {
@@ -147,6 +210,8 @@ export function Account() {
             setWakingServer(false);
             if (error instanceof ApiError && error.status === 401) {
               setSession(null);
+              clearAuthInputs();
+              setAuthMode('signin');
               setUserProfile(null);
               setVerifiedUserId(null);
               setProfileOpen(false);
@@ -174,6 +239,8 @@ export function Account() {
       void api('/auth/me').catch((failure) => {
         if (active && failure instanceof ApiError && failure.status === 401) {
           setSession(null);
+          clearAuthInputs();
+          setAuthMode('signin');
           setUserProfile(null);
           setVerifiedUserId(null);
           setProfileOpen(false);
@@ -232,12 +299,17 @@ export function Account() {
   }
   async function signOut() {
     setSession(null);
-    setPassword('');
-    setConfirmPassword('');
+    clearAuthInputs();
+    setPendingConfirmEmail('');
     setAuthMode('signin');
     setUserProfile(null);
     setVerifiedUserId(null);
     setProfileOpen(false);
+    setSent(false);
+    setResent(false);
+    setResetSent(false);
+    setEmailConfirmed(false);
+    setAccountDeleted(false);
     void stopMechanicBackgroundLocation();
     try {
       if (session) await disablePush(api, session.user.id).catch(() => undefined);
@@ -249,25 +321,29 @@ export function Account() {
   }
   async function handleAccountDeleted() {
     setSession(null);
-    setPassword('');
-    setConfirmPassword('');
+    clearAuthInputs();
+    setPendingConfirmEmail('');
     setAuthMode('signin');
     setUserProfile(null);
     setVerifiedUserId(null);
     setProfileOpen(false);
     setError(false);
     setAuthIssue(null);
+    setEmailConfirmed(false);
     setAccountDeleted(true);
     void stopMechanicBackgroundLocation();
     await auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
   }
   function switchAuthMode(next: 'signin' | 'signup') {
     setAuthMode(next);
-    setConfirmPassword('');
+    clearAuthInputs();
+    setPendingConfirmEmail('');
     setError(false);
     setAuthIssue(null);
     setSent(false);
+    setResent(false);
     setResetSent(false);
+    setEmailConfirmed(false);
     setAccountDeleted(false);
   }
   function handleEmailChange(value: string) {
@@ -275,6 +351,7 @@ export function Account() {
     if (error) setError(false);
     if (authIssue) setAuthIssue(null);
     if (accountDeleted) setAccountDeleted(false);
+    if (emailConfirmed) setEmailConfirmed(false);
   }
   function handlePasswordChange(value: string) {
     setPassword(value);
@@ -324,29 +401,41 @@ export function Account() {
   }
   async function signIn(register: boolean) {
     if (!auth || busy) return;
+    const trimmed = email.trim();
     setBusy(true);
     setError(false);
     setAuthIssue(null);
     setSent(false);
     setResent(false);
     setResetSent(false);
+    setEmailConfirmed(false);
     setAccountDeleted(false);
     try {
       const result = register
         ? await auth.auth.signUp({
-            email: email.trim(),
+            email: trimmed,
             password,
             options: { emailRedirectTo: authRedirectUrl },
           })
-        : await auth.auth.signInWithPassword({ email: email.trim(), password });
+        : await auth.auth.signInWithPassword({ email: trimmed, password });
       if (result.error) throw result.error;
       if (result.data.session) setSession(result.data.session);
-      setPassword('');
-      setConfirmPassword('');
-      setSent(register && !result.data.session);
+      clearAuthInputs();
+      if (register && !result.data.session) {
+        setPendingConfirmEmail(trimmed);
+        setAuthMode('signin');
+        setSent(true);
+      } else {
+        setPendingConfirmEmail('');
+        setSent(false);
+      }
     } catch (failure) {
       const detail = failure as { code?: string; name?: string; message?: string };
+      setPassword('');
+      setConfirmPassword('');
       if (detail.code === 'email_not_confirmed') {
+        setPendingConfirmEmail(trimmed);
+        setEmail('');
         setAuthIssue('account.auth_email_not_confirmed');
       } else if (detail.code === 'invalid_credentials') {
         setAuthIssue('account.auth_invalid_credentials');
@@ -365,7 +454,7 @@ export function Account() {
     }
   }
   async function resendConfirmation() {
-    const trimmed = email.trim();
+    const trimmed = (email.trim() || pendingConfirmEmail.trim()).trim();
     if (!auth || busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return;
     if (typeof auth.auth.resend !== 'function') return;
     setBusy(true);
@@ -382,6 +471,7 @@ export function Account() {
         setAuthIssue('account.auth_connection_error');
         return;
       }
+      clearAuthInputs();
       setResent(true);
     } catch {
       setAuthIssue('account.auth_connection_error');
@@ -398,6 +488,7 @@ export function Account() {
     setSent(false);
     setResent(false);
     setResetSent(false);
+    setEmailConfirmed(false);
     setAccountDeleted(false);
     try {
       const result = await auth.auth.resetPasswordForEmail(trimmed, {
@@ -413,6 +504,7 @@ export function Account() {
           return;
         }
       }
+      clearAuthInputs();
       setResetSent(true);
     } catch {
       setAuthIssue('account.auth_connection_error');
@@ -446,6 +538,7 @@ export function Account() {
           </Text>
         </View>
         <Field
+          key={`${authMode}-email`}
           label={c('account.email')}
           value={email}
           onChangeText={handleEmailChange}
@@ -454,6 +547,7 @@ export function Account() {
           autoComplete="email"
         />
         <Field
+          key={`${authMode}-password`}
           label={c('account.password')}
           value={password}
           onChangeText={handlePasswordChange}
@@ -463,6 +557,7 @@ export function Account() {
         />
         {authMode === 'signup' && (
           <Field
+            key="signup-confirm-password"
             label={c('account.confirm_password')}
             value={confirmPassword}
             onChangeText={handleConfirmPasswordChange}
@@ -475,6 +570,13 @@ export function Account() {
           <Notice>
             {c(authIssue ?? 'account.signin_failed_check_your_details_and_connection')}
           </Notice>
+        )}
+        {emailConfirmed && (
+          <View style={accountStyles.infoBanner}>
+            <Text style={accountStyles.infoBannerText}>
+              {c('account.email_confirmed_title')} {c('account.email_confirmed_body')}
+            </Text>
+          </View>
         )}
         {accountDeleted && (
           <View style={accountStyles.infoBanner}>
@@ -491,7 +593,9 @@ export function Account() {
             {resent && (
               <Text style={accountStyles.infoBannerText}>{c('account.confirmation_resent')}</Text>
             )}
-            {/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && (
+            {/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+              (email.trim() || pendingConfirmEmail.trim()).trim(),
+            ) && (
               <Button
                 title={c('account.resend_confirmation')}
                 variant="secondary"
