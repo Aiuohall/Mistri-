@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import { AppState, Image, StyleSheet, Text, View } from 'react-native';
+import brandLogo from '../assets/icon.png';
 import { apiUrl, auth, authRedirectUrl, resetRedirectUrl } from './auth';
 import { ApiError, createApi, type UserProfileSummary } from './api';
 import { Customer } from './customer';
@@ -430,6 +431,13 @@ export function Account() {
     return (
       <Card style={accountStyles.authCard}>
         <View style={accountStyles.authIntro}>
+          <View style={accountStyles.authLogoWrap}>
+            <Image
+              source={brandLogo}
+              accessibilityIgnoresInvertColors
+              style={accountStyles.authLogoImage}
+            />
+          </View>
           <Heading>
             {c(authMode === 'signup' ? 'account.create_account' : 'account.welcome')}
           </Heading>
@@ -647,8 +655,23 @@ const accountStyles = StyleSheet.create({
     gap: 14,
   },
   authIntro: {
-    gap: 4,
+    alignItems: 'center',
+    gap: 6,
     marginBottom: 4,
+  },
+  authLogoWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 18,
+    backgroundColor: '#0B251E',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  authLogoImage: {
+    width: 64,
+    height: 64,
   },
   authActions: {
     gap: 10,
