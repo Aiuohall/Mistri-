@@ -53,6 +53,21 @@ export function ResetForm({
     }
   }, [state.sessionToken]);
 
+  useEffect(() => {
+    if (updated || state.status === 'updated') {
+      setPassword('');
+      setConfirmPassword('');
+      const timer = window.setTimeout(() => {
+        window.location.href = 'mistri://';
+      }, 900);
+      return () => window.clearTimeout(timer);
+    }
+    if (state.status === 'error') {
+      setPassword('');
+      setConfirmPassword('');
+    }
+  }, [updated, state.status]);
+
   function handleSubmit(event: FormEvent<HTMLFormElement>) {
     if (password.length < 8 || password.length > 128) {
       event.preventDefault();

@@ -25,6 +25,14 @@ export function ConfirmClient({ initialStatus }: { initialStatus: ConfirmStatus 
     window.history.replaceState(null, '', '/auth/confirm');
   }, []);
 
+  useEffect(() => {
+    if (status !== 'verified') return;
+    const timer = window.setTimeout(() => {
+      window.location.href = 'mistri://?confirmed=1';
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [status]);
+
   return (
     <section className="signin">
       <img className="signin-logo" src="/logo.png" alt="Mistri" width={52} height={52} />
@@ -33,17 +41,17 @@ export function ConfirmClient({ initialStatus }: { initialStatus: ConfirmStatus 
         <>
           <h1>Email confirmed</h1>
           <p className="notice">
-            Your Mistri account email is verified. Open the Mistri mobile app and sign in to finish
-            setting up your Customer or Mechanic profile.
+            Your Mistri account email is verified. Opening the Mistri login screen so you can sign
+            in…
           </p>
           <p className="controls">
-            <a className="button-link" href="mistri://">
-              Open Mistri App
+            <a className="button-link" href="mistri://?confirmed=1">
+              Open Mistri Login
             </a>
           </p>
           <p className="meta">
-            If the button does not open Mistri automatically on this device, simply switch back to
-            the Mistri app and sign in with your email and password.
+            If the app does not open automatically, tap the button above or switch back to Mistri
+            and sign in with your email and password.
           </p>
         </>
       ) : status === 'unavailable' ? (

@@ -12,8 +12,8 @@ export default function AuthConfirmScreen() {
 
   useEffect(() => {
     const timer = setTimeout(() => {
-      router.replace('/');
-    }, 1500);
+      router.replace('/?confirmed=1');
+    }, 800);
     return () => clearTimeout(timer);
   }, []);
 
@@ -32,7 +32,7 @@ export default function AuthConfirmScreen() {
         <Button
           title={t('account.sign_in')}
           variant="primary"
-          onPress={() => router.replace('/')}
+          onPress={() => router.replace('/?confirmed=1')}
         />
       </Card>
     </Screen>
