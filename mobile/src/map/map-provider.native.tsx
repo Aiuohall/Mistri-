@@ -31,7 +31,7 @@ function computeRegion(
     };
   }
   const delta = radiusMeters
-    ? Math.max(0.015, Math.min(0.4, (radiusMeters / 111_000) * 2.4))
+    ? Math.max(0.015, Math.min(1.2, (radiusMeters / 111_000) * 2.4))
     : 0.012;
   return {
     latitude: center.latitude,
