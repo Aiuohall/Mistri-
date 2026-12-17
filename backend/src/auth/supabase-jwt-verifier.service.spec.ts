@@ -128,9 +128,15 @@ describe('SupabaseJwtVerifier', () => {
       fetcher
         .mockResolvedValueOnce(Response.json({ id: userId }))
         .mockResolvedValueOnce(new Response(null, { status: 401 }))
-        .mockResolvedValueOnce(new Response(null, { status: 404 }));
+        .mockResolvedValueOnce(new Response(null, { status: 404 }))
+        .mockResolvedValueOnce(
+          Response.json({ id: userId, deleted_at: '2026-12-17T00:00:00.000Z' }),
+        );
 
       await expect(verifier.assertActiveAuthUser('tok', userId)).resolves.toBeUndefined();
+      await expect(verifier.assertActiveAuthUser('tok', userId)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
       await expect(verifier.assertActiveAuthUser('tok', userId)).rejects.toBeInstanceOf(
         UnauthorizedException,
       );
