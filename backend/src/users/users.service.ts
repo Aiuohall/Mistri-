@@ -2,6 +2,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -15,18 +16,49 @@ import { UserRole } from './user-role.enum';
 
 @Injectable()
 export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+  private authUsersTableReadable: boolean | null = null;
+
   constructor(@InjectRepository(User) private readonly usersRepository: Repository<User>) {}
 
   findById(id: string): Promise<User | null> {
     return this.usersRepository.findOneBy({ id });
   }
 
+  async assertAccountActive(userId: string): Promise<void> {
+    const tombstoneStatus = await this.readDeletionStatus(userId);
+    if (tombstoneStatus.tombstoned || tombstoneStatus.softDeleted) {
+      throw new UnauthorizedException('This account has been permanently deleted.');
+    }
+
+    if (await this.hasReadableAuthUsersTable()) {
+      const rows = (await this.usersRepository.manager.query(
+        `
+        SELECT EXISTS(
+          SELECT 1
+          FROM auth.users
+          WHERE id = $1
+            AND deleted_at IS NULL
+            AND (banned_until IS NULL OR banned_until <= NOW())
+        ) AS active
+        `,
+        [userId],
+      )) as Array<{ active?: boolean }>;
+
+      if (rows[0]?.active !== true) {
+        throw new UnauthorizedException('Account no longer exists or session was revoked.');
+      }
+    }
+  }
+
   async getOrCreateFromIdentity(identity: AuthenticatedIdentity): Promise<User> {
+    await this.assertAccountActive(identity.id);
+
     const existingUser = await this.findById(identity.id);
 
     if (existingUser) {
       if (existingUser.deletedAt) {
-        throw new UnauthorizedException('This account has been deleted.');
+        throw new UnauthorizedException('This account has been permanently deleted.');
       }
       return this.updateEmailIfChanged(existingUser, identity.email);
     }
@@ -46,11 +78,18 @@ export class UsersService {
       }
 
       const concurrentUser = await this.findById(identity.id);
-      if (!concurrentUser) {
-        throw error;
+      if (concurrentUser) {
+        if (concurrentUser.deletedAt) {
+          throw new UnauthorizedException('This account has been permanently deleted.');
+        }
+        return this.updateEmailIfChanged(concurrentUser, identity.email);
       }
 
-      return this.updateEmailIfChanged(concurrentUser, identity.email);
+      if (identity.email && (await this.reclaimOrphanedEmailUser(identity.email, identity.id))) {
+        return this.usersRepository.save(newUser);
+      }
+
+      throw error;
     }
   }
 
@@ -154,11 +193,32 @@ export class UsersService {
 
     let authRemoved = options?.authDeletedExternally === true;
 
-    return this.usersRepository.manager.transaction(async (manager) => {
+    const result = await this.usersRepository.manager.transaction(async (manager) => {
       await manager.query(`DELETE FROM push_installations WHERE user_id = $1`, [identity.id]);
+
+      await manager.query(`SAVEPOINT sp_record_deleted_auth_user`);
+      try {
+        await manager.query(
+          `
+          INSERT INTO public.deleted_auth_users (user_id, deleted_at)
+          VALUES ($1, NOW())
+          ON CONFLICT (user_id) DO UPDATE SET deleted_at = EXCLUDED.deleted_at
+          `,
+          [identity.id],
+        );
+        await manager.query(`RELEASE SAVEPOINT sp_record_deleted_auth_user`);
+      } catch {
+        await manager.query(`ROLLBACK TO SAVEPOINT sp_record_deleted_auth_user`);
+      }
 
       if (!authRemoved) {
         await manager.query(`SAVEPOINT sp_delete_auth_user`);
+        try {
+          await manager.query(`DELETE FROM auth.sessions WHERE user_id = $1`, [identity.id]);
+        } catch {
+          await manager.query(`ROLLBACK TO SAVEPOINT sp_delete_auth_user`);
+          await manager.query(`SAVEPOINT sp_delete_auth_user`);
+        }
         try {
           await manager.query(`DELETE FROM auth.users WHERE id = $1`, [identity.id]);
           await manager.query(`RELEASE SAVEPOINT sp_delete_auth_user`);
@@ -169,15 +229,13 @@ export class UsersService {
       }
 
       let hardDeleted = false;
-      if (authRemoved) {
-        await manager.query(`SAVEPOINT sp_delete_public_user`);
-        try {
-          await manager.query(`DELETE FROM "users" WHERE "id" = $1`, [identity.id]);
-          await manager.query(`RELEASE SAVEPOINT sp_delete_public_user`);
-          hardDeleted = true;
-        } catch {
-          await manager.query(`ROLLBACK TO SAVEPOINT sp_delete_public_user`);
-        }
+      await manager.query(`SAVEPOINT sp_delete_public_user`);
+      try {
+        await manager.query(`DELETE FROM "users" WHERE "id" = $1`, [identity.id]);
+        await manager.query(`RELEASE SAVEPOINT sp_delete_public_user`);
+        hardDeleted = true;
+      } catch {
+        await manager.query(`ROLLBACK TO SAVEPOINT sp_delete_public_user`);
       }
 
       if (!hardDeleted) {
@@ -219,8 +277,104 @@ export class UsersService {
         );
       }
 
-      return { deleted: true, authRemoved };
+      return { deleted: true as const, authRemoved };
     });
+
+    if (!result.authRemoved && (await this.hasReadableAuthUsersTable())) {
+      const stillPresent = (await this.usersRepository.manager.query(
+        `SELECT 1 FROM auth.users WHERE id = $1 LIMIT 1`,
+        [identity.id],
+      )) as Array<Record<string, unknown>>;
+      if (stillPresent.length === 0) {
+        return { deleted: true, authRemoved: true };
+      }
+      this.logger.error(
+        `Account ${identity.id} was removed from public.users and blocked in deleted_auth_users, but could not be removed from auth.users. Set SUPABASE_SERVICE_ROLE_KEY or grant DELETE on auth.users.`,
+      );
+    }
+
+    return result;
+  }
+
+  private async readDeletionStatus(
+    userId: string,
+  ): Promise<{ tombstoned: boolean; softDeleted: boolean }> {
+    try {
+      const rows = (await this.usersRepository.manager.query(
+        `
+        SELECT
+          EXISTS(SELECT 1 FROM public.deleted_auth_users WHERE user_id = $1) AS tombstoned,
+          EXISTS(SELECT 1 FROM public.users WHERE id = $1 AND deleted_at IS NOT NULL) AS soft_deleted
+        `,
+        [userId],
+      )) as Array<{ tombstoned?: boolean; soft_deleted?: boolean }>;
+      return {
+        tombstoned: rows[0]?.tombstoned === true,
+        softDeleted: rows[0]?.soft_deleted === true,
+      };
+    } catch {
+      const existing = await this.findById(userId);
+      return {
+        tombstoned: false,
+        softDeleted: Boolean(existing?.deletedAt),
+      };
+    }
+  }
+
+  private async hasReadableAuthUsersTable(): Promise<boolean> {
+    if (this.authUsersTableReadable !== null) {
+      return this.authUsersTableReadable;
+    }
+
+    try {
+      const check = (await this.usersRepository.manager.query(
+        `SELECT to_regclass('auth.users') IS NOT NULL AS exists`,
+      )) as Array<{ exists?: boolean }>;
+      if (check[0]?.exists !== true) {
+        this.authUsersTableReadable = false;
+        return false;
+      }
+
+      await this.usersRepository.manager.query(`SELECT 1 FROM auth.users LIMIT 1`);
+      this.authUsersTableReadable = true;
+      return true;
+    } catch {
+      this.authUsersTableReadable = false;
+      return false;
+    }
+  }
+
+  private async reclaimOrphanedEmailUser(email: string, newUserId: string): Promise<boolean> {
+    const staleRows = (await this.usersRepository.manager.query(
+      `
+      SELECT id, role, deleted_at
+      FROM "users"
+      WHERE LOWER(email) = LOWER($1) AND id <> $2
+      LIMIT 1
+      `,
+      [email, newUserId],
+    )) as Array<{ id: string; role: string; deleted_at: Date | null }>;
+
+    const stale = staleRows[0];
+    if (!stale || stale.role === UserRole.ADMIN) {
+      return false;
+    }
+
+    let isOrphaned = Boolean(stale.deleted_at);
+    if (!isOrphaned && (await this.hasReadableAuthUsersTable())) {
+      const authRows = (await this.usersRepository.manager.query(
+        `SELECT 1 FROM auth.users WHERE id = $1 AND deleted_at IS NULL LIMIT 1`,
+        [stale.id],
+      )) as Array<Record<string, unknown>>;
+      isOrphaned = authRows.length === 0;
+    }
+
+    if (!isOrphaned) {
+      return false;
+    }
+
+    await this.usersRepository.manager.query(`DELETE FROM "users" WHERE "id" = $1`, [stale.id]);
+    return true;
   }
 
   private async updateEmailIfChanged(user: User, email: string | undefined): Promise<User> {

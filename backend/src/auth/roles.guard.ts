@@ -36,7 +36,7 @@ export class RolesGuard implements CanActivate {
     }
 
     const user = await this.usersService.findById(userId);
-    if (!user || !requiredRoles.includes(user.role)) {
+    if (!user || user.deletedAt || !requiredRoles.includes(user.role)) {
       throw new ForbiddenException('You do not have permission to access this resource.');
     }
 

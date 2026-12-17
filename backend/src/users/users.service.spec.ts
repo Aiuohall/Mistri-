@@ -192,9 +192,40 @@ describe('UsersService onboarding & profile', () => {
     );
 
     expect(result).toEqual({ deleted: true, authRemoved: true });
+    expect(manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO public.deleted_auth_users'),
+      ['user-4'],
+    );
     expect(manager.query).toHaveBeenCalledWith(expect.stringContaining('DELETE FROM "users"'), [
       'user-4',
     ]);
+  });
+
+  it('never recreates a user whose id is recorded in deleted_auth_users', async () => {
+    const { repo } = makeRepo(null);
+    (repo.manager.query as jest.Mock).mockResolvedValueOnce([
+      { tombstoned: true, soft_deleted: false },
+    ]);
+    const service = new UsersService(repo);
+
+    await expect(
+      service.getOrCreateFromIdentity({ id: 'deleted-1', email: 'ghost@example.com' }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+
+  it('rejects requests when auth.users is readable and the user no longer exists there', async () => {
+    const { repo } = makeRepo(null);
+    (repo.manager.query as jest.Mock)
+      .mockResolvedValueOnce([{ tombstoned: false, soft_deleted: false }])
+      .mockResolvedValueOnce([{ exists: true }])
+      .mockResolvedValueOnce([{ '?column?': 1 }])
+      .mockResolvedValueOnce([{ active: false }]);
+    const service = new UsersService(repo);
+
+    await expect(service.assertAccountActive('removed-in-auth')).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
   });
 
   it('blocks deletion when the user has an active service request or is staff', async () => {

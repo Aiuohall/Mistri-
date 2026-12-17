@@ -55,10 +55,14 @@ export class JobEventsGateway implements OnGatewayInit {
         const claims = decode(token);
         const expiry = typeof claims === 'object' ? claims?.exp : undefined;
         const remaining = typeof expiry === 'number' ? expiry * 1000 - Date.now() : 0;
+        if (typeof this.users.assertAccountActive === 'function') {
+          await this.users.assertAccountActive(identity.id);
+        }
         const user = await this.users.findById(identity.id);
         if (
           remaining <= 0 ||
           !user ||
+          user.deletedAt ||
           (user.role !== UserRole.CUSTOMER && user.role !== UserRole.MECHANIC)
         )
           throw new Error();

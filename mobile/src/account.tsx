@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import { AppState, Image, StyleSheet, Text, View } from 'react-native';
+import brandLogo from '../assets/icon.png';
 import { apiUrl, auth, authRedirectUrl, resetRedirectUrl } from './auth';
 import { ApiError, createApi, type UserProfileSummary } from './api';
 import { Customer } from './customer';
@@ -146,6 +147,12 @@ export function Account() {
             setWakingServer(false);
             if (error instanceof ApiError && error.status === 401) {
               setSession(null);
+              setUserProfile(null);
+              setVerifiedUserId(null);
+              setProfileOpen(false);
+              setError(false);
+              setAuthIssue('account.auth_account_deleted');
+              void stopMechanicBackgroundLocation();
               void auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
             } else setRole('error');
           }
@@ -159,6 +166,29 @@ export function Account() {
       if (slowTimer) clearTimeout(slowTimer);
     };
   }, [session?.user.id, api, retry]);
+  useEffect(() => {
+    if (!session || !verifiedUserId || verifiedUserId !== session.user.id) return;
+    let active = true;
+    const sub = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      void api('/auth/me').catch((failure) => {
+        if (active && failure instanceof ApiError && failure.status === 401) {
+          setSession(null);
+          setUserProfile(null);
+          setVerifiedUserId(null);
+          setProfileOpen(false);
+          setError(false);
+          setAuthIssue('account.auth_account_deleted');
+          void stopMechanicBackgroundLocation();
+          void auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
+        }
+      });
+    });
+    return () => {
+      active = false;
+      sub.remove();
+    };
+  }, [api, session?.user.id, verifiedUserId]);
   useEffect(() => {
     setPushEnabled(false);
     setPushError(false);
@@ -300,6 +330,7 @@ export function Account() {
     setSent(false);
     setResent(false);
     setResetSent(false);
+    setAccountDeleted(false);
     try {
       const result = register
         ? await auth.auth.signUp({
@@ -367,6 +398,7 @@ export function Account() {
     setSent(false);
     setResent(false);
     setResetSent(false);
+    setAccountDeleted(false);
     try {
       const result = await auth.auth.resetPasswordForEmail(trimmed, {
         redirectTo: resetRedirectUrl,
@@ -399,6 +431,13 @@ export function Account() {
     return (
       <Card style={accountStyles.authCard}>
         <View style={accountStyles.authIntro}>
+          <View style={accountStyles.authLogoWrap}>
+            <Image
+              source={brandLogo}
+              accessibilityIgnoresInvertColors
+              style={accountStyles.authLogoImage}
+            />
+          </View>
           <Heading>
             {c(authMode === 'signup' ? 'account.create_account' : 'account.welcome')}
           </Heading>
@@ -616,8 +655,23 @@ const accountStyles = StyleSheet.create({
     gap: 14,
   },
   authIntro: {
-    gap: 4,
+    alignItems: 'center',
+    gap: 6,
     marginBottom: 4,
+  },
+  authLogoWrap: {
+    width: 64,
+    height: 64,
+    borderRadius: 18,
+    backgroundColor: '#0B251E',
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  authLogoImage: {
+    width: 64,
+    height: 64,
   },
   authActions: {
     gap: 10,
