@@ -84,7 +84,7 @@ export const english = {
   'customer.nearby_map_title': 'Search area around you',
   'customer.nearby_map_attribution':
     'Map view uses device map tiles; mechanic list is distance-only for privacy.',
-  'customer.no_nearby_mechanics': 'No online mechanics found within 5 km.',
+  'customer.no_nearby_mechanics': 'No online mechanics found within 50 km.',
   'customer.distance_meters': 'm away',
   'customer.distance_km': 'km away',
   'customer.search_nearby_prompt': 'Use your current location to find online mechanics nearby.',
@@ -324,6 +324,8 @@ export const english = {
   'profile.delete_failed': 'Could not delete your account right now. Please try again.',
   'account.account_deleted_notice':
     'Your account has been permanently deleted. Create a new account if you want to use Mistri again.',
+  'account.auth_account_deleted':
+    'This account has been deleted or is no longer active. Create a new account to use Mistri.',
 } as const;
 export type TranslationKey = keyof typeof english;
 export const bangla: Partial<Record<TranslationKey, string>> = {
@@ -408,7 +410,7 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'customer.nearby_map_title': 'আপনার আশেপাশের এলাকা',
   'customer.nearby_map_attribution':
     'মানচিত্র ডিভাইসের টাইল ব্যবহার করে; গোপনীয়তার জন্য তালিকায় কেবল দূরত্ব দেখানো হয়।',
-  'customer.no_nearby_mechanics': '৫ কিমির মধ্যে কোনো অনলাইন মিস্ত্রি পাওয়া যায়নি।',
+  'customer.no_nearby_mechanics': '৫০ কিমির মধ্যে কোনো অনলাইন মিস্ত্রি পাওয়া যায়নি।',
   'customer.distance_meters': 'মি দূরে',
   'customer.distance_km': 'কিমি দূরে',
   'customer.search_nearby_prompt': 'কাছাকাছি অনলাইন মিস্ত্রি খুঁজতে বর্তমান অবস্থান ব্যবহার করুন।',
@@ -643,6 +645,8 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'profile.delete_failed': 'এই মুহূর্তে অ্যাকাউন্ট মুছে ফেলা যায়নি। আবার চেষ্টা করুন।',
   'account.account_deleted_notice':
     'আপনার অ্যাকাউন্ট স্থায়ীভাবে মুছে ফেলা হয়েছে। আবার মিস্ত্রি ব্যবহার করতে নতুন অ্যাকাউন্ট তৈরি করুন।',
+  'account.auth_account_deleted':
+    'এই অ্যাকাউন্টটি মুছে ফেলা হয়েছে অথবা আর সক্রিয় নেই। মিস্ত্রি ব্যবহার করতে নতুন অ্যাকাউন্ট তৈরি করুন।',
 };
 export type AppLanguage = 'en' | 'bn';
 function nest(messages: Partial<Record<TranslationKey, string>>) {

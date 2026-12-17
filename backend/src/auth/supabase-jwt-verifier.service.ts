@@ -100,8 +100,19 @@ export class SupabaseJwtVerifier {
       return;
     }
 
-    const user = (await response.json().catch(() => null)) as { id?: unknown } | null;
-    if (!user || user.id !== subject) {
+    const user = (await response.json().catch(() => null)) as {
+      id?: unknown;
+      deleted_at?: unknown;
+      banned_until?: unknown;
+    } | null;
+    const bannedUntil =
+      typeof user?.banned_until === 'string' ? Date.parse(user.banned_until) : Number.NaN;
+    if (
+      !user ||
+      user.id !== subject ||
+      Boolean(user.deleted_at) ||
+      (Number.isFinite(bannedUntil) && bannedUntil > Date.now())
+    ) {
       throw new UnauthorizedException('Account no longer exists or session was revoked.');
     }
   }

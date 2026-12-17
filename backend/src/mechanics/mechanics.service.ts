@@ -20,7 +20,7 @@ import type { UpdateMechanicLocationDto } from './dto/update-mechanic-location.d
 import type { UpsertMechanicProfileDto } from './dto/upsert-mechanic-profile.dto';
 import { MechanicProfile } from './mechanic-profile.entity';
 
-const DEFAULT_NEARBY_RADIUS_METERS = 5_000;
+const DEFAULT_NEARBY_RADIUS_METERS = 50_000;
 const NEARBY_RESULTS_LIMIT = 20;
 const MINIMUM_LOCATION_UPDATE_INTERVAL_SECONDS = 15;
 const MINIMUM_LOCATION_UPDATE_DISTANCE_METERS = 50;

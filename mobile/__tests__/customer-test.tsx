@@ -290,7 +290,7 @@ it('discovers nearby online mechanics with map view and privacy-safe distance in
   expect(ui.getByText('Search area around you')).toBeOnTheScreen();
   expect(ui.getByText('420 m away')).toBeOnTheScreen();
   expect(api).toHaveBeenCalledWith(
-    '/mechanics/nearby?latitude=23.7525&longitude=90.3742&radiusMeters=5000',
+    '/mechanics/nearby?latitude=23.7525&longitude=90.3742&radiusMeters=50000',
   );
 });
 

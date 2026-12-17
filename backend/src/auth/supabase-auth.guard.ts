@@ -1,23 +1,33 @@
 import {
   Inject,
   Injectable,
+  Optional,
   UnauthorizedException,
   type CanActivate,
   type ExecutionContext,
 } from '@nestjs/common';
 
+import { UsersService } from '../users/users.service';
 import type { AuthenticatedRequest } from './authenticated-request.interface';
 import { SupabaseJwtVerifier } from './supabase-jwt-verifier.service';
 
 @Injectable()
 export class SupabaseAuthGuard implements CanActivate {
-  constructor(@Inject(SupabaseJwtVerifier) private readonly jwtVerifier: SupabaseJwtVerifier) {}
+  constructor(
+    @Inject(SupabaseJwtVerifier) private readonly jwtVerifier: SupabaseJwtVerifier,
+    @Optional() @Inject(UsersService) private readonly usersService?: UsersService,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<AuthenticatedRequest>();
     const token = this.getBearerToken(request.headers.authorization);
 
-    request.authUser = await this.jwtVerifier.verifyAccessToken(token);
+    const identity = await this.jwtVerifier.verifyAccessToken(token);
+    if (this.usersService) {
+      await this.usersService.assertAccountActive(identity.id);
+    }
+
+    request.authUser = identity;
     return true;
   }
 

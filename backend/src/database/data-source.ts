@@ -18,6 +18,7 @@ import { AddOperations1763670000000 } from './migrations/1763670000000-add-opera
 import { NotifyMechanicOnAssignment1763680000000 } from './migrations/1763680000000-notify-mechanic-on-assignment';
 import { AddUserOnboardingProfiles1763690000000 } from './migrations/1763690000000-add-user-onboarding-profiles';
 import { AddUserDeletedAtAndAuthSync1763700000000 } from './migrations/1763700000000-add-user-deleted-at-and-auth-sync';
+import { EnablePermanentUserDeletion1763710000000 } from './migrations/1763710000000-enable-permanent-user-deletion';
 
 loadEnvironment();
 
@@ -43,6 +44,7 @@ export const appDataSource = new DataSource({
     NotifyMechanicOnAssignment1763680000000,
     AddUserOnboardingProfiles1763690000000,
     AddUserDeletedAtAndAuthSync1763700000000,
+    EnablePermanentUserDeletion1763710000000,
   ],
   migrationsTableName: 'typeorm_migrations',
   synchronize: false,

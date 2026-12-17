@@ -33,7 +33,7 @@ import {
   useCopy,
 } from './ui';
 
-const NEARBY_RADIUS_METERS = 5000;
+const NEARBY_RADIUS_METERS = 50_000;
 const types = ['car', 'motorcycle', 'cng', 'truck', 'other'] as const;
 const QUICK_ISSUES = [
   { value: 'flat_tire', key: 'ui.issue_flat_tire' },
