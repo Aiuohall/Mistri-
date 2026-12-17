@@ -1,6 +1,6 @@
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import type { Session } from '@supabase/supabase-js';
-import { AppState, Text } from 'react-native';
+import { AppState, Linking, Text } from 'react-native';
 import { Account } from '../src/account';
 import { auth } from '../src/auth';
 import { Customer } from '../src/customer';
@@ -188,6 +188,7 @@ it('sends a password reset email from the sign-in screen', async () => {
   expect(client.resetPasswordForEmail).toHaveBeenCalledWith('driver@example.com', {
     redirectTo: 'https://mistri.aiuohall.dev/reset-password',
   });
+  expect(ui.getByLabelText('Email').props.value).toBe('');
 });
 
 it('keeps Sign in and Create account enabled before typing and navigates cleanly to sign-up', async () => {
@@ -227,6 +228,52 @@ it('keeps Sign in and Create account enabled before typing and navigates cleanly
     password: 'StrongPass123',
     options: { emailRedirectTo: 'https://mistri.aiuohall.dev/auth/confirm' },
   });
+  expect(ui.getByRole('button', { name: 'Sign in' })).toBeOnTheScreen();
+  expect(ui.queryByLabelText('Confirm password')).toBeNull();
+  expect(ui.getByLabelText('Email').props.value).toBe('');
+  expect(ui.getByLabelText('Password').props.value).toBe('');
+  expect(ui.getByRole('button', { name: 'Resend confirmation email' })).toBeOnTheScreen();
+});
+
+it('redirects to a clean login screen with cleared inputs after email confirmation deep link', async () => {
+  jest.mocked(client.getSession).mockResolvedValue({ data: { session: null }, error: null });
+  const urlListeners: Array<(event: { url: string }) => void> = [];
+  const originalAddEventListener = Linking.addEventListener;
+  Linking.addEventListener = jest.fn((_type, handler) => {
+    urlListeners.push(handler as (event: { url: string }) => void);
+    return { remove: jest.fn() };
+  }) as typeof Linking.addEventListener;
+
+  try {
+    const ui = await account();
+    await waitFor(() =>
+      expect(ui.getByRole('button', { name: 'Create account' })).toBeOnTheScreen(),
+    );
+
+    await fireEvent.changeText(ui.getByLabelText('Email'), 'old@example.com');
+    await fireEvent.changeText(ui.getByLabelText('Password'), 'OldPass123');
+    await fireEvent.press(ui.getByRole('button', { name: 'Create account' }));
+
+    expect(ui.getByLabelText('Email').props.value).toBe('');
+    expect(ui.getByLabelText('Password').props.value).toBe('');
+
+    await fireEvent.changeText(ui.getByLabelText('Email'), 'confirmme@example.com');
+    await act(async () => {
+      for (const listener of urlListeners) listener({ url: 'mistri://?confirmed=1' });
+    });
+
+    await waitFor(() =>
+      expect(
+        ui.getByText('Email confirmed! Your email is verified. Sign in below to continue.'),
+      ).toBeOnTheScreen(),
+    );
+    expect(ui.getByRole('button', { name: 'Sign in' })).toBeOnTheScreen();
+    expect(ui.queryByLabelText('Confirm password')).toBeNull();
+    expect(ui.getByLabelText('Email').props.value).toBe('');
+    expect(ui.getByLabelText('Password').props.value).toBe('');
+  } finally {
+    Linking.addEventListener = originalAddEventListener;
+  }
 });
 
 it('guides a newly verified user through Customer vs Mechanic onboarding', async () => {
