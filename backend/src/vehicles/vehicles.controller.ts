@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Inject, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -50,7 +60,7 @@ export class VehiclesController {
   @ApiOkResponse({ type: VehicleResponse })
   get(
     @CurrentAuthUser() identity: AuthenticatedIdentity,
-    @Param('vehicleId') vehicleId: string,
+    @Param('vehicleId', ParseUUIDPipe) vehicleId: string,
   ): Promise<VehicleResponse> {
     return this.vehiclesService.getForCustomer(identity.id, vehicleId);
   }
@@ -61,7 +71,7 @@ export class VehiclesController {
   @ApiOkResponse({ type: VehicleResponse })
   update(
     @CurrentAuthUser() identity: AuthenticatedIdentity,
-    @Param('vehicleId') vehicleId: string,
+    @Param('vehicleId', ParseUUIDPipe) vehicleId: string,
     @Body() dto: UpdateVehicleDto,
   ): Promise<VehicleResponse> {
     return this.vehiclesService.update(identity.id, vehicleId, dto);
