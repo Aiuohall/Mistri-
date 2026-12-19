@@ -1,4 +1,13 @@
-import { Body, Controller, Get, Inject, Param, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Inject,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiBody,
@@ -85,7 +94,7 @@ export class ServiceRequestsController {
   @ApiOkResponse({ type: ServiceRequestResponse })
   accept(
     @CurrentAuthUser() identity: AuthenticatedIdentity,
-    @Param('requestId') requestId: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
   ): Promise<ServiceRequestResponse> {
     return this.serviceRequestsService.accept(identity.id, requestId);
   }
@@ -99,7 +108,7 @@ export class ServiceRequestsController {
   @ApiOkResponse({ type: ServiceRequestResponse })
   transition(
     @CurrentAuthUser() identity: AuthenticatedIdentity,
-    @Param('requestId') requestId: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
     @Body() dto: TransitionServiceRequestDto,
   ): Promise<ServiceRequestResponse> {
     return this.serviceRequestsService.transitionAsMechanic(identity.id, requestId, dto);
@@ -113,7 +122,7 @@ export class ServiceRequestsController {
   @ApiOkResponse({ type: ServiceRequestResponse })
   cancel(
     @CurrentAuthUser() identity: AuthenticatedIdentity,
-    @Param('requestId') requestId: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
   ): Promise<ServiceRequestResponse> {
     return this.serviceRequestsService.cancel(identity.id, requestId);
   }
@@ -126,7 +135,7 @@ export class ServiceRequestsController {
   @ApiOkResponse({ type: ServiceRequestResponse })
   confirmCashPayment(
     @CurrentAuthUser() identity: AuthenticatedIdentity,
-    @Param('requestId') requestId: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
   ): Promise<ServiceRequestResponse> {
     return this.serviceRequestsService.confirmCashPayment(identity.id, requestId);
   }
@@ -136,7 +145,7 @@ export class ServiceRequestsController {
   @ApiOkResponse({ type: ServiceRequestResponse })
   get(
     @CurrentAuthUser() identity: AuthenticatedIdentity,
-    @Param('requestId') requestId: string,
+    @Param('requestId', ParseUUIDPipe) requestId: string,
   ): Promise<ServiceRequestResponse> {
     return this.serviceRequestsService.getForParticipant(identity.id, requestId);
   }

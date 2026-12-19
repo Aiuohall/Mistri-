@@ -75,7 +75,9 @@ export class MechanicsService {
 
     const saved = await this.mechanicsRepository.save(profile);
     if (!existingProfile) saved.verification = 'pending';
-    return this.toProfileResponse(saved);
+    // A national ID change can reset verification in the database; return the stored state.
+    const stored = existingProfile ? await this.mechanicsRepository.findOneBy({ userId }) : null;
+    return this.toProfileResponse(stored ?? saved);
   }
 
   async getOwnProfile(userId: string): Promise<MechanicProfileResponse> {
