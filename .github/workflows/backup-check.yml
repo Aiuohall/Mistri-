@@ -21,7 +21,7 @@ jobs:
 
     services:
       postgres:
-        image: mirror.gcr.io/postgis/postgis:16-3.4
+        image: mirror.gcr.io/postgis/postgis:17-3.5
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: restore_check_password
@@ -50,11 +50,15 @@ jobs:
             echo "configured=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install PostgreSQL 16 client tools
+      # pg_dump refuses to dump a newer server, and Supabase runs PostgreSQL 17.
+      - name: Install PostgreSQL 17 client tools
         if: steps.config.outputs.configured == 'true'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq postgresql-client-16 || sudo apt-get install -y -qq postgresql-client
+          sudo apt-get install -y -qq postgresql-common
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-17
+          echo "/usr/lib/postgresql/17/bin" >> "$GITHUB_PATH"
 
       - name: Dump staging public schema and restore to isolated PostGIS target
         if: steps.config.outputs.configured == 'true'
@@ -65,15 +69,20 @@ jobs:
           set -euo pipefail
           pg_dump --schema=public --no-owner --no-privileges -Fc "$STAGING_DATABASE_URL" -f /tmp/staging.dump
           createdb -h 127.0.0.1 -U postgres mistri_restore_check
+          # The dump recreates the public schema, so start the target without one.
           psql -h 127.0.0.1 -U postgres -d mistri_restore_check -v ON_ERROR_STOP=1 \
-            -c 'CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS "uuid-ossp"; CREATE EXTENSION IF NOT EXISTS pgcrypto;'
+            -c 'DROP SCHEMA public CASCADE;' \
+            -c 'CREATE SCHEMA IF NOT EXISTS extensions;' \
+            -c 'CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;' \
+            -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions;' \
+            -c 'CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;'
           START_MS=$(date +%s%3N)
           pg_restore --exit-on-error --no-owner --no-privileges --single-transaction \
             -h 127.0.0.1 -U postgres -d mistri_restore_check /tmp/staging.dump
           END_MS=$(date +%s%3N)
           DURATION_MS=$((END_MS - START_MS))
 
-          POSTGIS_VER=$(psql -XAt -h 127.0.0.1 -U postgres -d mistri_restore_check -v ON_ERROR_STOP=1 -c 'SELECT PostGIS_Version()')
+          POSTGIS_VER=$(psql -XAt -h 127.0.0.1 -U postgres -d mistri_restore_check -v ON_ERROR_STOP=1 -c 'SELECT extensions.postgis_version()')
           MIGRATIONS=$(psql -XAt -h 127.0.0.1 -U postgres -d mistri_restore_check -v ON_ERROR_STOP=1 -c 'SELECT count(*) FROM typeorm_migrations')
           DISCREPANCIES=$(psql -XAt -h 127.0.0.1 -U postgres -d mistri_restore_check -v ON_ERROR_STOP=1 -c "
             SELECT count(*)
