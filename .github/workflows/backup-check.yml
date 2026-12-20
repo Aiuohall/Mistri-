@@ -77,8 +77,12 @@ jobs:
             -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions;' \
             -c 'CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;'
           START_MS=$(date +%s%3N)
-          pg_restore --exit-on-error --no-owner --no-privileges --single-transaction \
-            -h 127.0.0.1 -U postgres -d mistri_restore_check /tmp/staging.dump
+          # Supabase dumps carry a vendor column option (pg_attver) that stock
+          # PostgreSQL rejects; strip it from the restore script.
+          pg_restore --no-owner --no-privileges -f /tmp/staging.sql /tmp/staging.dump
+          sed -i '/ SET (pg_attver=[0-9]*);$/d' /tmp/staging.sql
+          psql -X -q -h 127.0.0.1 -U postgres -d mistri_restore_check \
+            -v ON_ERROR_STOP=1 --single-transaction -f /tmp/staging.sql > /dev/null
           END_MS=$(date +%s%3N)
           DURATION_MS=$((END_MS - START_MS))
 
@@ -111,4 +115,4 @@ jobs:
 
       - name: Remove temporary dump file
         if: always()
-        run: rm -f /tmp/staging.dump
+        run: rm -f /tmp/staging.dump /tmp/staging.sql
