@@ -188,6 +188,7 @@
 - Completed remaining Phase 10 code and automation deliverables: self-service staff password recovery (`/?mode=forgot` + `/reset-password` in `admin/`), bilingual mobile password reset (`Forgot password?` in `mobile/`), scheduled keep-alive workflow (`.github/workflows/keep-alive.yml`), weekly backup-restore & wallet reconciliation workflow (`.github/workflows/backup-check.yml`), local staging restore/rollback script (`scripts/rehearse-staging-restore.ps1`), and the operational [Pilot Runbook](PILOT_RUNBOOK.md).
 - Added a separate `GET /health/ready` PostgreSQL/PostGIS readiness endpoint (HTTP 200 when healthy, HTTP 503 on database failure) while keeping `GET /health` DB-free for process liveness, and added the clean-install GitHub Actions CI workflow (`.github/workflows/ci.yml`) with a PostGIS 16 service container running Phase 7–9 integration suites. Merged PR to `main` and verified green CI + live `/health/ready` (`database: ok`) on Render staging.
 - Local verification passed Prettier, workspace lint, backend/admin/mobile TypeScript checks, 37 backend unit tests (including 4 health/readiness tests), and 54 mobile tests.
+- Pinned `search_path` to `public, extensions` on the nine trigger functions flagged by the Supabase security advisor (`PinFunctionSearchPath1763740000000`), with an integration test that fails if any PL/pgSQL function in `public` is left unpinned.
 - The [Phase 10 guide](PHASE_10_SPEC.md) includes the Render/Vercel setup, deployment record, repeatable restore drill and remaining staging and pilot checks.
 
 ## Next checkpoint
