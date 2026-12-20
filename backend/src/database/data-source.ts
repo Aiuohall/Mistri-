@@ -21,6 +21,7 @@ import { AddUserDeletedAtAndAuthSync1763700000000 } from './migrations/176370000
 import { EnablePermanentUserDeletion1763710000000 } from './migrations/1763710000000-enable-permanent-user-deletion';
 import { LockDownPublicSchema1763720000000 } from './migrations/1763720000000-lock-down-public-schema';
 import { ReverifyMechanicOnIdentityChange1763730000000 } from './migrations/1763730000000-reverify-mechanic-on-identity-change';
+import { PinFunctionSearchPath1763740000000 } from './migrations/1763740000000-pin-function-search-path';
 
 loadEnvironment();
 
@@ -49,6 +50,7 @@ export const appDataSource = new DataSource({
     EnablePermanentUserDeletion1763710000000,
     LockDownPublicSchema1763720000000,
     ReverifyMechanicOnIdentityChange1763730000000,
+    PinFunctionSearchPath1763740000000,
   ],
   migrationsTableName: 'typeorm_migrations',
   synchronize: false,

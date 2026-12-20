@@ -236,4 +236,17 @@ const connection = process.env.MISTRI_PHASE8_TEST_DATABASE_URL;
     await complete(id);
     expect(await settlement.wallet(mechanic)).toMatchObject({ balance: '0', reserved: '0' });
   });
+
+  it('pins search_path on every PL/pgSQL function in public', async () => {
+    const unpinned: { proname: string }[] = await db.query(`
+      SELECT p.proname
+      FROM pg_proc p
+      JOIN pg_language l ON l.oid = p.prolang
+      WHERE p.pronamespace = 'public'::regnamespace
+        AND l.lanname = 'plpgsql'
+        AND p.proconfig IS NULL
+        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+    `);
+    expect(unpinned.map((row) => row.proname)).toEqual([]);
+  });
 });

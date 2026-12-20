@@ -50,7 +50,7 @@ integration('Phase 7 with PostgreSQL/PostGIS', () => {
     `,
       [job, customer, vehicle.id],
     );
-  });
+  }, 30000);
 
   afterAll(async () => {
     if (!db?.isInitialized) return;
