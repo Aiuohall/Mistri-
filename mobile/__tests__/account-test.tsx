@@ -299,6 +299,52 @@ it('redirects to a clean login screen with cleared inputs after email confirmati
   }
 });
 
+async function signUp(ui: Ui, email: string) {
+  await openFromWelcome(ui, 'Create account');
+  await fireEvent.changeText(ui.getByLabelText('Email'), email);
+  await fireEvent.changeText(ui.getByLabelText('Password'), 'StrongPass123');
+  await fireEvent.changeText(ui.getByLabelText('Confirm password'), 'StrongPass123');
+  await fireEvent.press(ui.getByRole('button', { name: 'Create account' }));
+}
+
+it('does not promise an email when the address already has an account', async () => {
+  jest.mocked(client.getSession).mockResolvedValue({ data: { session: null }, error: null });
+  jest.mocked(client.signUp).mockResolvedValue({
+    data: { session: null, user: { id: 'hidden', identities: [] } },
+    error: null,
+  } as unknown as Awaited<ReturnType<typeof client.signUp>>);
+  const ui = await account();
+  await signUp(ui, 'driver@example.com');
+
+  await waitFor(() =>
+    expect(ui.getByText(/This email already has an account\./)).toBeOnTheScreen(),
+  );
+  expect(ui.queryByText('Check your email to confirm your account.')).toBeNull();
+  expect(ui.queryByRole('button', { name: 'Resend confirmation email' })).toBeNull();
+  expect(ui.getByLabelText('Email').props.value).toBe('driver@example.com');
+  expect(ui.getByLabelText('Password').props.value).toBe('');
+});
+
+it.each([
+  ['over_email_send_rate_limit', 'Please wait a minute before asking for another email.'],
+  ['unexpected_failure', 'We could not send the email. Please try again in a few minutes.'],
+])('explains a failed resend (%s) and keeps the button', async (code, message) => {
+  jest.mocked(client.getSession).mockResolvedValue({ data: { session: null }, error: null });
+  jest.mocked(client.resend).mockResolvedValue({
+    data: {},
+    error: { code, message: 'rejected' },
+  } as unknown as Awaited<ReturnType<typeof client.resend>>);
+  const ui = await account();
+  await signUp(ui, 'newdriver@example.com');
+  await waitFor(() =>
+    expect(ui.getByRole('button', { name: 'Resend confirmation email' })).toBeEnabled(),
+  );
+  await fireEvent.press(ui.getByRole('button', { name: 'Resend confirmation email' }));
+
+  await waitFor(() => expect(ui.getByText(message)).toBeOnTheScreen());
+  expect(ui.getByRole('button', { name: 'Resend confirmation email' })).toBeEnabled();
+});
+
 it('fades the confirmation notice out of the empty sign-in page', async () => {
   jest.useFakeTimers();
   try {
