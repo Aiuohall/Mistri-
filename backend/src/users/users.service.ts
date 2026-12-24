@@ -6,13 +6,19 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { QueryFailedError, type Repository } from 'typeorm';
+import { QueryFailedError, type EntityManager, type Repository } from 'typeorm';
 
 import type { AuthenticatedIdentity } from '../auth/authenticated-identity.interface';
 import type { CompleteOnboardingDto } from '../auth/dto/complete-onboarding.dto';
 import type { UpdateUserProfileDto } from '../auth/dto/update-user-profile.dto';
 import { User } from './user.entity';
 import { UserRole } from './user-role.enum';
+
+export interface ProfileChange {
+  fullName: string | null;
+  phone: string | null;
+  status: 'pending' | 'rejected';
+}
 
 @Injectable()
 export class UsersService {
@@ -153,11 +159,68 @@ export class UsersService {
   }
 
   async updateProfile(identity: AuthenticatedIdentity, dto: UpdateUserProfileDto): Promise<User> {
-    const user = await this.getOrCreateFromIdentity(identity);
-    if (dto.fullName !== undefined) user.fullName = dto.fullName;
-    if (dto.phone !== undefined) user.phone = dto.phone;
-    if (dto.cityArea !== undefined) user.cityArea = dto.cityArea;
-    return this.usersRepository.save(user);
+    await this.getOrCreateFromIdentity(identity);
+    return this.usersRepository.manager.transaction(async (tx) => {
+      const user = await tx.findOneOrFail(User, {
+        where: { id: identity.id },
+        lock: { mode: 'pessimistic_write' },
+      });
+      // The area is the user's own to change. Name and phone identify a person
+      // to the other side of a job, so replacing them needs staff approval.
+      if (dto.cityArea !== undefined) user.cityArea = dto.cityArea;
+      const requested = { fullName: null as string | null, phone: null as string | null };
+      for (const field of ['fullName', 'phone'] as const) {
+        const value = dto[field];
+        if (value === undefined || value === user[field]) continue;
+        if (user[field] === null) user[field] = value;
+        else requested[field] = value;
+      }
+      const saved = await tx.save(User, user);
+      if (requested.fullName !== null || requested.phone !== null) {
+        await this.requestProfileChange(tx, user.id, requested);
+      }
+      return saved;
+    });
+  }
+
+  /** The newest change the user still needs to know about, or null. */
+  async latestProfileChange(userId: string): Promise<ProfileChange | null> {
+    const [latest] = await this.usersRepository.manager.query<
+      Array<{ full_name: string | null; phone: string | null; status: string }>
+    >(
+      `SELECT full_name, phone, status FROM profile_change_requests
+       WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 1`,
+      [userId],
+    );
+    if (latest?.status !== 'pending' && latest?.status !== 'rejected') return null;
+    return { fullName: latest.full_name, phone: latest.phone, status: latest.status };
+  }
+
+  /**
+   * Replaces any waiting request instead of editing it, so staff can never
+   * approve values that changed after they opened the queue.
+   */
+  private async requestProfileChange(
+    tx: EntityManager,
+    userId: string,
+    requested: { fullName: string | null; phone: string | null },
+  ): Promise<void> {
+    const [waiting] = await tx.query<Array<{ full_name: string | null; phone: string | null }>>(
+      `WITH replaced AS (
+         UPDATE profile_change_requests SET status = 'superseded', decided_at = now()
+         WHERE user_id = $1 AND status = 'pending' RETURNING full_name, phone
+       ) SELECT full_name, phone FROM replaced`,
+      [userId],
+    );
+    await tx.query(
+      `INSERT INTO profile_change_requests (user_id, full_name, phone, created_at)
+       VALUES ($1, $2, $3, clock_timestamp())`,
+      [
+        userId,
+        requested.fullName ?? waiting?.full_name ?? null,
+        requested.phone ?? waiting?.phone ?? null,
+      ],
+    );
   }
 
   async assertCanDeleteAccount(identity: AuthenticatedIdentity): Promise<void> {
@@ -239,6 +302,9 @@ export class UsersService {
       }
 
       if (!hardDeleted) {
+        await manager.query('DELETE FROM profile_change_requests WHERE user_id = $1', [
+          identity.id,
+        ]);
         await manager.query(
           `
           DELETE FROM vehicles v

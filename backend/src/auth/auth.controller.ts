@@ -20,6 +20,7 @@ import { SupabaseJwtVerifier } from './supabase-jwt-verifier.service';
 import { AuthUserResponse } from './dto/auth-user.response';
 import { CompleteOnboardingDto } from './dto/complete-onboarding.dto';
 import { UpdateUserProfileDto } from './dto/update-user-profile.dto';
+import type { User } from '../users/user.entity';
 import { UserRole } from '../users/user-role.enum';
 import { UsersService } from '../users/users.service';
 import { sandboxRate } from '../settlement/sandbox';
@@ -46,7 +47,7 @@ export class AuthController {
       await this.jwtVerifier.assertActiveAuthUser(match[1], identity.id);
     }
     const user = await this.usersService.getOrCreateFromIdentity(identity);
-    return { ...user, walletSandbox: user.role === UserRole.MECHANIC && sandboxRate() !== null };
+    return this.toResponse(user);
   }
 
   @Post('onboarding')
@@ -60,11 +61,13 @@ export class AuthController {
     @Body() dto: CompleteOnboardingDto,
   ): Promise<AuthUserResponse> {
     const user = await this.usersService.completeOnboarding(identity, dto);
-    return { ...user, walletSandbox: user.role === UserRole.MECHANIC && sandboxRate() !== null };
+    return this.toResponse(user);
   }
 
   @Patch('me/profile')
-  @ApiOperation({ summary: 'Update the signed-in user contact and area details' })
+  @ApiOperation({
+    summary: 'Update the area now and send name or phone changes for staff approval',
+  })
   @ApiBody({ type: UpdateUserProfileDto })
   @ApiOkResponse({ type: AuthUserResponse })
   async updateProfile(
@@ -72,7 +75,7 @@ export class AuthController {
     @Body() dto: UpdateUserProfileDto,
   ): Promise<AuthUserResponse> {
     const user = await this.usersService.updateProfile(identity, dto);
-    return { ...user, walletSandbox: user.role === UserRole.MECHANIC && sandboxRate() !== null };
+    return this.toResponse(user);
   }
 
   @Delete('me')
@@ -95,5 +98,13 @@ export class AuthController {
   @ApiOkResponse({ schema: { example: { authorized: true } } })
   getAdminCheck(): { authorized: true } {
     return { authorized: true };
+  }
+
+  private async toResponse(user: User): Promise<AuthUserResponse> {
+    return {
+      ...user,
+      walletSandbox: user.role === UserRole.MECHANIC && sandboxRate() !== null,
+      profileChange: await this.usersService.latestProfileChange(user.id),
+    };
   }
 }
