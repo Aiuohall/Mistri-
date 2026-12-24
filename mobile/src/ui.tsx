@@ -18,9 +18,10 @@ import type { RequestStatus } from './api';
 import { useAppLocale } from './i18n/app-locale';
 
 export const palette = {
-  bg: '#F4F6F8',
+  bg: '#F4F7F6',
   surface: '#FFFFFF',
-  surfaceMuted: '#F8FAFC',
+  surfaceMuted: '#F7F9F8',
+  ink: '#0B251E',
   primary: '#0F5C47',
   primaryPressed: '#0B4636',
   accent: '#10B981',
@@ -41,9 +42,9 @@ export const palette = {
   blue: '#1A73E8',
   text: '#111827',
   textSecondary: '#374151',
-  textMuted: '#6B7280',
-  border: '#E5E7EB',
-  borderStrong: '#D1D5DB',
+  textMuted: '#5B6672',
+  border: '#E2E8E5',
+  borderStrong: '#CBD5D0',
 } as const;
 
 export function useCopy() {
