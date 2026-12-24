@@ -1,7 +1,6 @@
 import { redirect } from 'next/navigation';
 import { AuthHashRouter } from './auth-hash-router';
-
-export const dynamic = 'force-dynamic';
+import { Landing } from './landing';
 
 const CONFIRM_TYPES = new Set(['signup', 'email', 'email_change', 'magiclink', 'invite']);
 
@@ -38,17 +37,8 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 
   return (
     <>
-      <header>
-        <div className="bar">
-          <a className="brand" href="/">
-            <img className="brand-logo" src="/logo.png" alt="" width={32} height={32} />
-            Mistri <span>Roadside Help</span>
-          </a>
-        </div>
-      </header>
-      <main>
-        <AuthHashRouter />
-      </main>
+      <AuthHashRouter />
+      <Landing />
     </>
   );
 }
