@@ -143,6 +143,10 @@ export class UsersService {
             "workshop_address" = EXCLUDED."workshop_address",
             "national_id" = EXCLUDED."national_id",
             "experience_years" = EXCLUDED."experience_years",
+            "verification_version" = "mechanics"."verification_version"
+              + CASE WHEN "mechanics"."verification" = 'rejected' THEN 1 ELSE 0 END,
+            "verification" = CASE WHEN "mechanics"."verification" = 'rejected'
+              THEN 'pending' ELSE "mechanics"."verification" END,
             "updated_at" = NOW()
           `,
           [
