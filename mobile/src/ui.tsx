@@ -168,39 +168,22 @@ export function Button({
   );
 }
 
-export function TabPill({
-  title,
-  active,
-  badgeCount,
-  onPress,
-}: {
-  title: string;
-  active: boolean;
-  badgeCount?: number;
-  onPress: () => void;
-}) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityState={{ selected: active }}
-      onPress={onPress}
-      style={({ pressed }) => [
-        styles.tabPill,
-        active ? styles.tabPillActive : styles.tabPillInactive,
-        pressed && styles.buttonPressed,
-      ]}
-    >
-      <Text style={[styles.tabPillText, active && styles.tabPillTextActive]}>
-        {badgeCount && badgeCount > 0 ? `${title} (${badgeCount})` : title}
-      </Text>
-    </Pressable>
-  );
-}
-
 export type BottomNavItem = {
   key: string;
-  icon: string;
+  icon:
+    | 'home'
+    | 'list'
+    | 'add-circle'
+    | 'location'
+    | 'car'
+    | 'call'
+    | 'construct'
+    | 'person'
+    | 'time'
+    | 'wallet';
   title: string;
+  /** Shorter wording for the bar; screen readers still get `title`. */
+  label?: string;
   active: boolean;
   badgeCount?: number;
   onPress: () => void;
@@ -216,14 +199,14 @@ export function BottomNav({ items }: { items: BottomNavItem[] }) {
           accessibilityLabel={item.title}
           accessibilityState={{ selected: item.active }}
           onPress={item.onPress}
-          style={({ pressed }) => [
-            styles.bottomNavItem,
-            item.active && styles.bottomNavItemActive,
-            pressed && styles.buttonPressed,
-          ]}
+          style={({ pressed }) => [styles.bottomNavItem, pressed && styles.buttonPressed]}
         >
-          <View style={styles.bottomNavIconWrap}>
-            <Text style={styles.bottomNavIcon}>{item.icon}</Text>
+          <View style={[styles.bottomNavIconWrap, item.active && styles.bottomNavIconWrapActive]}>
+            <Icon
+              name={item.active ? item.icon : `${item.icon}-outline`}
+              size={22}
+              color={item.active ? palette.primary : palette.textMuted}
+            />
             {item.badgeCount !== undefined && item.badgeCount > 0 && (
               <View style={styles.bottomNavBadge}>
                 <Text style={styles.bottomNavBadgeText}>
@@ -236,7 +219,7 @@ export function BottomNav({ items }: { items: BottomNavItem[] }) {
             numberOfLines={1}
             style={[styles.bottomNavLabel, item.active && styles.bottomNavLabelActive]}
           >
-            {item.title}
+            {item.label ?? item.title}
           </Text>
         </Pressable>
       ))}
@@ -677,75 +660,34 @@ export const styles = StyleSheet.create({
   buttonTextGhost: {
     color: palette.primary,
   },
-  tabRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  tabPill: {
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  tabPillActive: {
-    backgroundColor: palette.primary,
-    borderColor: palette.primary,
-  },
-  tabPillInactive: {
-    backgroundColor: palette.surface,
-    borderColor: palette.border,
-  },
-  tabPillText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: palette.textSecondary,
-    flexDirection: 'row',
-    gap: 8,
-  },
-  tabPillTextActive: {
-    color: '#FFFFFF',
-  },
   bottomNav: {
     flexDirection: 'row',
-    alignItems: 'stretch',
-    justifyContent: 'space-between',
-    gap: 6,
-    backgroundColor: palette.surface,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: palette.border,
-    padding: 6,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.06,
-    shadowRadius: 12,
-    elevation: 3,
+    maxWidth: 640,
+    width: '100%',
+    alignSelf: 'center',
   },
   bottomNavItem: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 8,
-    paddingHorizontal: 4,
-    borderRadius: 13,
-    gap: 3,
-  },
-  bottomNavItemActive: {
-    backgroundColor: palette.accentSoft,
+    minHeight: 54,
+    paddingHorizontal: 2,
+    gap: 2,
   },
   bottomNavIconWrap: {
-    position: 'relative',
     alignItems: 'center',
     justifyContent: 'center',
+    width: 52,
+    height: 28,
+    borderRadius: 14,
   },
-  bottomNavIcon: {
-    fontSize: 18,
+  bottomNavIconWrapActive: {
+    backgroundColor: palette.accentSoft,
   },
   bottomNavBadge: {
     position: 'absolute',
-    top: -5,
-    right: -11,
+    top: -4,
+    right: 4,
     minWidth: 16,
     height: 16,
     borderRadius: 8,
