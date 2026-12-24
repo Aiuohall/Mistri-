@@ -134,6 +134,13 @@ export function AuthScreens({
         : await auth.auth.signInWithPassword({ email: address, password });
     if (!error) {
       if (data.session) return onSession(data.session);
+      // Supabase reports success but sends no email when the address already has a confirmed account.
+      if (view === 'signup' && data.user?.identities?.length === 0) {
+        show('signin');
+        setEmail(address);
+        setIssue('account.auth_already_registered');
+        return;
+      }
       show('signin', view === 'signup' ? 'confirm_sent' : null);
       setUnconfirmedEmail(address);
       return;
@@ -147,6 +154,8 @@ export function AuthScreens({
       setIssue('account.auth_invalid_credentials');
     } else if (isConnectionProblem(error)) {
       setIssue('account.auth_connection_error');
+    } else if (error.code === 'over_email_send_rate_limit') {
+      setIssue('account.auth_email_rate_limited');
     } else if (error.code === 'weak_password') {
       setIssue('account.auth_weak_password');
     } else {
@@ -171,7 +180,15 @@ export function AuthScreens({
       email: unconfirmedEmail,
       options: { emailRedirectTo: authRedirectUrl },
     });
-    if (error) return setIssue('account.auth_connection_error');
+    if (error) {
+      return setIssue(
+        error.code === 'over_email_send_rate_limit'
+          ? 'account.auth_email_rate_limited'
+          : isConnectionProblem(error)
+            ? 'account.auth_connection_error'
+            : 'account.auth_email_not_sent',
+      );
+    }
     setNotice('confirm_resent');
   }
 
@@ -283,15 +300,14 @@ export function AuthScreens({
       )}
       {issue && <Notice>{c(issue)}</Notice>}
       <Button title={c(action)} disabled={busy} onPress={submit} />
-      {unconfirmedEmail !== '' &&
-        (notice === 'confirm_sent' || issue === 'account.auth_email_not_confirmed') && (
-          <Button
-            title={c('account.resend_confirmation')}
-            variant="secondary"
-            disabled={busy}
-            onPress={() => void attempt(resendConfirmation)}
-          />
-        )}
+      {unconfirmedEmail !== '' && (
+        <Button
+          title={c('account.resend_confirmation')}
+          variant="secondary"
+          disabled={busy}
+          onPress={() => void attempt(resendConfirmation)}
+        />
+      )}
       {view === 'forgot' ? (
         <Button
           title={c('account.back_to_login')}
