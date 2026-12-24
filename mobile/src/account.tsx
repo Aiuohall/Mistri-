@@ -308,9 +308,9 @@ export function Account({
     try {
       if (session) await disablePush(api, session.user.id).catch(() => undefined);
       const result = await auth?.auth.signOut({ scope: 'local' });
-      if (result?.error) setError(true);
+      if (result?.error) showAuth('signin', { issue: 'account.please_try_again' });
     } catch {
-      setError(true);
+      showAuth('signin', { issue: 'account.please_try_again' });
     }
   }
   async function handleAccountDeleted() {
