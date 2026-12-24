@@ -122,7 +122,9 @@ export class MechanicsService {
           "updated_at" = NOW()
         WHERE "user_id" = $3
           AND "is_online" = true
+      // TypeORM returns [rows, count] for a bare UPDATE; selecting from it returns plain rows.
           AND (
+        WITH changed AS (
             "current_location" IS NULL
             OR (
               "location_updated_at" <= NOW() - ($4 * INTERVAL '1 second')
@@ -141,6 +143,7 @@ export class MechanicsService {
         MINIMUM_LOCATION_UPDATE_INTERVAL_SECONDS,
         MINIMUM_LOCATION_UPDATE_DISTANCE_METERS,
       ],
+        ) SELECT "location_updated_at" FROM changed
     );
 
     const locationUpdate = rows[0];
