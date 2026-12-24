@@ -13,9 +13,6 @@
     "test": "jest --runInBand",
     "typecheck": "tsc --noEmit"
   },
-  "jest": {
-    "preset": "jest-expo"
-  },
   "expo": {
     "autolinking": {
       "exclude": [
