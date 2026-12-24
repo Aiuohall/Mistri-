@@ -89,6 +89,8 @@ function actionsFor(view: CaseQueue, status: string) {
   if (view === 'mechanics') {
     if (status === 'verified') return ['suspend'];
     if (status === 'legacy') return ['verify', 'reject', 'suspend'];
+    // Rejected mechanics come back as pending once they send corrected details.
+    if (status === 'rejected') return [];
     return status === 'pending' ? ['verify', 'reject'] : ['verify'];
   }
   if (view === 'profiles') return status === 'pending' ? ['approve-profile', 'reject-profile'] : [];
