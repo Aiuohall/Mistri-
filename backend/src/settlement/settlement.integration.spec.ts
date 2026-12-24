@@ -46,12 +46,14 @@ const connection = process.env.MISTRI_PHASE8_TEST_DATABASE_URL;
       customer,
     ]);
     await db.query("UPDATE users SET staff_scopes=ARRAY['finance'] WHERE id=$1", [admin]);
+  }, 30000);
+  async function addVehicle(): Promise<string> {
     const [vehicle] = await db.query(
       "INSERT INTO vehicles(customer_id,label,vehicle_type) VALUES($1,'Test','car') RETURNING id",
       [customer],
     );
-    vehicleId = vehicle.id;
-  }, 30000);
+    return vehicle.id;
+  }
   beforeEach(async () => {
     mechanic = randomUUID();
     await db.query("INSERT INTO users(id,role) VALUES($1,'mechanic')", [mechanic]);
@@ -67,14 +69,18 @@ const connection = process.env.MISTRI_PHASE8_TEST_DATABASE_URL;
     else process.env.MISTRI_TEST_COMMISSION_BPS = previousRate;
     if (db?.isInitialized) await db.destroy();
   });
-  async function arrivedJob() {
-    const job = await jobs.create(customer, {
+  const requestFor = (vehicleId: string) =>
+    jobs.create(customer, {
       vehicleId,
       description: 'Fixture job',
       serviceType: 'tyre',
       latitude: 23.7,
       longitude: 90.4,
     });
+  async function arrivedJob() {
+    // A vehicle can only have one unfinished request, so each job gets its own.
+    vehicleId = await addVehicle();
+    const job = await requestFor(vehicleId);
     await jobs.accept(mechanic, job.id);
     await jobs.transitionAsMechanic(mechanic, job.id, { action: Action.START_TRAVEL });
     await jobs.transitionAsMechanic(mechanic, job.id, { action: Action.ARRIVE });

@@ -75,13 +75,22 @@ describe('ServiceRequestsService', () => {
 
   function setupServiceRequestsRepository(): jest.Mocked<
     Pick<Repository<ServiceRequest>, 'create' | 'findOneBy' | 'query' | 'save'>
-  > {
+  > & { unfinished: jest.Mock } {
+    const save = jest.fn();
+    const unfinished = jest.fn().mockResolvedValue([]);
+    const tx = {
+      query: (sql: string, params: unknown[]) =>
+        sql.includes('FOR UPDATE') ? Promise.resolve([]) : unfinished(sql, params),
+      save: (_entity: unknown, value: ServiceRequest) => save(value),
+    };
     return {
       create: jest.fn(),
       findOneBy: jest.fn(),
       query: jest.fn(),
-      save: jest.fn(),
-    };
+      save,
+      unfinished,
+      manager: { transaction: (work: (db: typeof tx) => Promise<unknown>) => work(tx) },
+    } as unknown as ReturnType<typeof setupServiceRequestsRepository>;
   }
 
   function setupVehiclesRepository(): jest.Mocked<Pick<Repository<Vehicle>, 'findOneBy'>> {
