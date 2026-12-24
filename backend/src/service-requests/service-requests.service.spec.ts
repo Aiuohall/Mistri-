@@ -171,6 +171,51 @@ describe('ServiceRequestsService', () => {
     expect(requestsRepository.create).not.toHaveBeenCalled();
   });
 
+  it('refuses a second request while the vehicle has an unfinished one', async () => {
+    const requestsRepository = setupServiceRequestsRepository();
+    const vehiclesRepository = setupVehiclesRepository();
+    vehiclesRepository.findOneBy.mockResolvedValue(vehicle);
+    requestsRepository.create.mockReturnValue(request);
+    requestsRepository.unfinished.mockResolvedValue([{ id: requestId }]);
+    const service = new ServiceRequestsService(
+      requestsRepository as unknown as Repository<ServiceRequest>,
+      vehiclesRepository as unknown as Repository<Vehicle>,
+      setupMechanicsRepository() as unknown as Repository<MechanicProfile>,
+    );
+
+    await expect(
+      service.create(customerId, {
+        vehicleId,
+        serviceType: 'flat_tire',
+        description: 'Second tap.',
+        latitude: 23.7525,
+        longitude: 90.3742,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(requestsRepository.save).not.toHaveBeenCalled();
+  });
+
+  it('lets the customer cancel any request that is not completed yet', async () => {
+    const requestsRepository = setupServiceRequestsRepository();
+    requestsRepository.query
+      .mockResolvedValueOnce([{ id: requestId }])
+      .mockResolvedValueOnce([serviceRequestRow({ status: 'cancelled' })]);
+    const service = new ServiceRequestsService(
+      requestsRepository as unknown as Repository<ServiceRequest>,
+      setupVehiclesRepository() as unknown as Repository<Vehicle>,
+      setupMechanicsRepository() as unknown as Repository<MechanicProfile>,
+    );
+
+    await expect(service.cancel(customerId, requestId)).resolves.toMatchObject({
+      status: 'cancelled',
+    });
+    expect(requestsRepository.query.mock.calls[0]?.[1]).toEqual([
+      requestId,
+      customerId,
+      ['open', 'assigned', 'en_route', 'arrived', 'in_progress'],
+    ]);
+  });
+
   it('accepts a request with a single conditional update for an online mechanic', async () => {
     const requestsRepository = setupServiceRequestsRepository();
     const vehiclesRepository = setupVehiclesRepository();
