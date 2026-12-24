@@ -75,6 +75,14 @@ export class MechanicsService {
 
     const saved = await this.mechanicsRepository.save(profile);
     if (!existingProfile) saved.verification = 'pending';
+    if (existingProfile?.verification === 'rejected') {
+      // Saving corrected details sends a rejected application back to staff.
+      await this.mechanicsRepository.query(
+        `UPDATE mechanics SET verification='pending',verification_version=verification_version+1
+         WHERE user_id=$1 AND verification='rejected'`,
+        [userId],
+      );
+    }
     // A national ID change can reset verification in the database; return the stored state.
     const stored = existingProfile ? await this.mechanicsRepository.findOneBy({ userId }) : null;
     return this.toProfileResponse(stored ?? saved);
@@ -114,7 +122,9 @@ export class MechanicsService {
     }
 
     const rows = await this.mechanicsRepository.query<LocationUpdateRow[]>(
+      // TypeORM returns [rows, count] for a bare UPDATE; selecting from it returns plain rows.
       `
+        WITH changed AS (
         UPDATE "mechanics"
         SET
           "current_location" = ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
@@ -122,9 +132,7 @@ export class MechanicsService {
           "updated_at" = NOW()
         WHERE "user_id" = $3
           AND "is_online" = true
-      // TypeORM returns [rows, count] for a bare UPDATE; selecting from it returns plain rows.
           AND (
-        WITH changed AS (
             "current_location" IS NULL
             OR (
               "location_updated_at" <= NOW() - ($4 * INTERVAL '1 second')
@@ -135,6 +143,7 @@ export class MechanicsService {
             )
           )
         RETURNING "location_updated_at"
+        ) SELECT "location_updated_at" FROM changed
       `,
       [
         dto.longitude,
@@ -143,7 +152,6 @@ export class MechanicsService {
         MINIMUM_LOCATION_UPDATE_INTERVAL_SECONDS,
         MINIMUM_LOCATION_UPDATE_DISTANCE_METERS,
       ],
-        ) SELECT "location_updated_at" FROM changed
     );
 
     const locationUpdate = rows[0];
