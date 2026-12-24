@@ -52,15 +52,34 @@ export default async function OperationsConsole({ searchParams }: { searchParams
     staff && token && (scopes.includes('support') || scopes.includes('verification'))
       ? await apiRequest(token, '/operations/alerts').catch(() => null)
       : null;
-  const alerts: { openReviews: number; openDisputes: number; pendingMechanics: number } =
-    alertsResponse?.ok
-      ? await alertsResponse.json()
-      : { openReviews: 0, openDisputes: 0, pendingMechanics: 0 };
+  const alerts: {
+    openReviews: number;
+    openDisputes: number;
+    pendingMechanics: number;
+    pendingProfiles?: number;
+  } = alertsResponse?.ok
+    ? await alertsResponse.json()
+    : { openReviews: 0, openDisputes: 0, pendingMechanics: 0 };
   const alertCounts: Partial<Record<QueueName, number>> = {
     mechanics: alerts.pendingMechanics,
     disputes: alerts.openDisputes,
     reports: alerts.openReviews,
+    profiles: alerts.pendingProfiles ?? 0,
   };
+  const alertLinks = [
+    { count: alerts.openReviews, href: '/ops?view=reports&status=open', one: 'review alert' },
+    { count: alerts.openDisputes, href: '/ops?view=disputes&status=open', one: 'open dispute' },
+    {
+      count: alerts.pendingMechanics,
+      href: '/ops?view=mechanics&status=pending',
+      one: 'pending mechanic',
+    },
+    {
+      count: alerts.pendingProfiles ?? 0,
+      href: '/ops?view=profiles&status=pending',
+      one: 'profile change',
+    },
+  ].filter((link) => link.count > 0);
   const allowed = (Object.keys(queues) as QueueName[]).filter((key) =>
     scopes.includes(queues[key].scope),
   );
@@ -98,33 +117,18 @@ export default async function OperationsConsole({ searchParams }: { searchParams
               </p>
             ) : (
               <>
-                {(alerts.openReviews > 0 ||
-                  alerts.openDisputes > 0 ||
-                  alerts.pendingMechanics > 0) && (
+                {alertLinks.length > 0 && (
                   <div role="status" className="alert-banner">
                     <strong>Operations alert:</strong>{' '}
-                    {alerts.openReviews > 0 && (
-                      <a href="/ops?view=reports&status=open">
-                        {alerts.openReviews} review alert
-                        {alerts.openReviews === 1 ? '' : 's'} to check
-                      </a>
-                    )}
-                    {alerts.openReviews > 0 && alerts.openDisputes > 0 && ' · '}
-                    {alerts.openDisputes > 0 && (
-                      <a href="/ops?view=disputes&status=open">
-                        {alerts.openDisputes} open dispute
-                        {alerts.openDisputes === 1 ? '' : 's'}
-                      </a>
-                    )}
-                    {(alerts.openReviews > 0 || alerts.openDisputes > 0) &&
-                      alerts.pendingMechanics > 0 &&
-                      ' · '}
-                    {alerts.pendingMechanics > 0 && (
-                      <a href="/ops?view=mechanics&status=pending">
-                        {alerts.pendingMechanics} pending mechanic
-                        {alerts.pendingMechanics === 1 ? '' : 's'}
-                      </a>
-                    )}
+                    {alertLinks.map((link, index) => (
+                      <span key={link.href}>
+                        {index > 0 && ' · '}
+                        <a href={link.href}>
+                          {link.count} {link.one}
+                          {link.count === 1 ? '' : 's'}
+                        </a>
+                      </span>
+                    ))}
                   </div>
                 )}
                 <nav aria-label="Operations queues" className="tabs">
