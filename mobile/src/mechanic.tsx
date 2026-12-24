@@ -828,6 +828,7 @@ export function Mechanic({
                 size="sm"
                 onPress={() => stopIncomingJobAlert()}
               />
+              <Text style={styles.mutedText}>{c('mechanic.alert_volume_hint')}</Text>
             </Card>
           )}
 
