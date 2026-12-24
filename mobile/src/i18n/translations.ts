@@ -56,6 +56,10 @@ export const english = {
   'account.auth_password_too_short': 'Password must be at least 8 characters long.',
   'account.auth_passwords_mismatch': 'Passwords do not match. Re-enter the same password.',
   'account.signup_subtitle': 'Enter your email and choose a password of at least 8 characters.',
+  'account.auth_already_registered':
+    'This email already has an account. Sign in, or use “Forgot password?” to set a new password.',
+  'account.auth_email_rate_limited': 'Please wait a minute before asking for another email.',
+  'account.auth_email_not_sent': 'We could not send the email. Please try again in a few minutes.',
   'account.confirm_password': 'Confirm password',
   'account.check_your_email_to_confirm_your_account': 'Check your email to confirm your account.',
   'account.resend_confirmation': 'Resend confirmation email',
@@ -434,6 +438,10 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'account.auth_password_too_short': 'পাসওয়ার্ড কমপক্ষে ৮ অক্ষরের হতে হবে।',
   'account.auth_passwords_mismatch': 'পাসওয়ার্ড দুটি মেলেনি। একই পাসওয়ার্ড আবার দিন।',
   'account.signup_subtitle': 'আপনার ইমেইল দিন এবং কমপক্ষে ৮ অক্ষরের পাসওয়ার্ড বেছে নিন।',
+  'account.auth_already_registered':
+    'এই ইমেইলে আগে থেকেই অ্যাকাউন্ট আছে। সাইন ইন করুন, অথবা “পাসওয়ার্ড ভুলে গেছেন?” থেকে নতুন পাসওয়ার্ড দিন।',
+  'account.auth_email_rate_limited': 'আরেকটি ইমেইল চাওয়ার আগে এক মিনিট অপেক্ষা করুন।',
+  'account.auth_email_not_sent': 'ইমেইল পাঠানো যায়নি। কয়েক মিনিট পরে আবার চেষ্টা করুন।',
   'account.confirm_password': 'পাসওয়ার্ড নিশ্চিত করুন',
   'account.check_your_email_to_confirm_your_account': 'অ্যাকাউন্ট নিশ্চিত করতে ইমেইল দেখুন।',
   'account.resend_confirmation': 'নিশ্চিতকরণ ইমেইল আবার পাঠান',
