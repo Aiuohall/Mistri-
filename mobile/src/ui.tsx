@@ -470,11 +470,48 @@ export function Card({ children, style }: PropsWithChildren<{ style?: StyleProp<
 export function Notice({ children }: PropsWithChildren) {
   return (
     <View style={styles.noticeBox}>
+      <Icon name="alert-circle" color={palette.dangerText} />
       <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.notice}>
         {children}
       </Text>
     </View>
   );
+}
+
+export function InfoNotice({
+  children,
+  icon = 'information-circle',
+}: PropsWithChildren<{ icon?: IconName }>) {
+  return (
+    <View style={styles.infoBox}>
+      <Icon name={icon} />
+      <View style={styles.infoBody}>{children}</View>
+    </View>
+  );
+}
+
+/** Shows its content for a while, fades it out, then calls `onDone` so it can be removed. */
+export function FadeAway({
+  children,
+  after = 12_000,
+  onDone,
+}: PropsWithChildren<{ after?: number; onDone: () => void }>) {
+  const opacity = useRef(new Animated.Value(1)).current;
+  const latest = useRef(onDone);
+  latest.current = onDone;
+  useEffect(() => {
+    const fade = Animated.timing(opacity, {
+      toValue: 0,
+      duration: 700,
+      delay: after,
+      useNativeDriver: Platform.OS !== 'web',
+    });
+    fade.start(({ finished }) => {
+      if (finished) latest.current();
+    });
+    return () => fade.stop();
+  }, [after, opacity]);
+  return <Animated.View style={{ opacity }}>{children}</Animated.View>;
 }
 
 const STATUS_STYLE: Record<RequestStatus, { bg: string; border: string; text: string }> = {
@@ -797,17 +834,19 @@ export const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   noticeBox: {
+    flexDirection: 'row',
+    gap: 10,
     backgroundColor: palette.dangerSoft,
     borderWidth: 1,
     borderColor: palette.dangerBorder,
     borderRadius: 12,
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 12,
   },
   notice: {
+    flex: 1,
     color: palette.dangerText,
     fontSize: 14,
-    fontWeight: '600',
     lineHeight: 20,
   },
   card: {
