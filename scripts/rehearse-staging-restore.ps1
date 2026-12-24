@@ -22,10 +22,11 @@ $apiProc = $null
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     $localPassword = [guid]::NewGuid().ToString('N')
+    # pg_dump refuses to dump a newer server, and Supabase runs PostgreSQL 17.
     $container = docker run --detach --rm --publish 127.0.0.1::5432 `
         --env "POSTGRES_PASSWORD=$localPassword" `
         --env "POSTGRES_DB=$targetDb" `
-        --tmpfs /var/lib/postgresql/data postgis/postgis:16-3.4
+        --tmpfs /var/lib/postgresql/data postgis/postgis:17-3.5
 
     $binding = docker port $container 5432/tcp
     if ($binding -notmatch '^127\.0\.0\.1:(\d+)$') {
