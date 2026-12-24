@@ -23,6 +23,7 @@ import { LockDownPublicSchema1763720000000 } from './migrations/1763720000000-lo
 import { ReverifyMechanicOnIdentityChange1763730000000 } from './migrations/1763730000000-reverify-mechanic-on-identity-change';
 import { PinFunctionSearchPath1763740000000 } from './migrations/1763740000000-pin-function-search-path';
 import { AddProfileChangesAndAvatars1763750000000 } from './migrations/1763750000000-add-profile-changes-and-avatars';
+import { NotifyMechanicOnCancellation1763760000000 } from './migrations/1763760000000-notify-mechanic-on-cancellation';
 
 loadEnvironment();
 
@@ -53,6 +54,7 @@ export const appDataSource = new DataSource({
     ReverifyMechanicOnIdentityChange1763730000000,
     PinFunctionSearchPath1763740000000,
     AddProfileChangesAndAvatars1763750000000,
+    NotifyMechanicOnCancellation1763760000000,
   ],
   migrationsTableName: 'typeorm_migrations',
   synchronize: false,
