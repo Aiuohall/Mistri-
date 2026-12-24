@@ -12,10 +12,15 @@ export const queues = {
   jobs: { title: 'Service requests', scope: 'support' },
   disputes: { title: 'Disputes', scope: 'support', statuses: ['open', 'resolved'] },
   reports: { title: 'Review reports', scope: 'support', statuses: ['open', 'hidden', 'dismissed'] },
+  profiles: {
+    title: 'Profile changes',
+    scope: 'support',
+    statuses: ['pending', 'approved', 'rejected'],
+  },
   transfers: { title: 'Wallet top-ups', scope: 'finance' },
 } as const;
 export type QueueName = keyof typeof queues;
-type CaseQueue = 'mechanics' | 'disputes' | 'reports';
+type CaseQueue = 'mechanics' | 'disputes' | 'reports' | 'profiles';
 type Item = {
   id: string;
   title: string;
@@ -23,6 +28,7 @@ type Item = {
   status: string;
   version: number;
   request_id?: string;
+  user_id?: string;
   last_reason?: string;
 };
 const labels: Record<string, string> = {
@@ -34,6 +40,8 @@ const labels: Record<string, string> = {
   resolve: 'Resolve dispute',
   hide: 'Hide review',
   dismiss: 'Dismiss report',
+  'approve-profile': 'Approve change',
+  'reject-profile': 'Reject change',
 };
 export function DecisionForm({
   id,
@@ -83,6 +91,7 @@ function actionsFor(view: CaseQueue, status: string) {
     if (status === 'legacy') return ['verify', 'reject', 'suspend'];
     return status === 'pending' ? ['verify', 'reject'] : ['verify'];
   }
+  if (view === 'profiles') return status === 'pending' ? ['approve-profile', 'reject-profile'] : [];
   if (status !== 'open') return [];
   return view === 'disputes' ? ['resolve'] : ['hide', 'dismiss'];
 }
@@ -138,7 +147,11 @@ export async function StaffQueue({
               </div>
               {item.detail && <p>{item.detail}</p>}
               <div className="meta">
-                {item.request_id ? 'Request ' + item.request_id : 'Mechanic ' + item.id}
+                {item.request_id
+                  ? 'Request ' + item.request_id
+                  : item.user_id
+                    ? 'Account ' + item.user_id
+                    : 'Mechanic ' + item.id}
               </div>
               {item.last_reason && <p>Latest decision · {item.last_reason}</p>}
               <DecisionForm
