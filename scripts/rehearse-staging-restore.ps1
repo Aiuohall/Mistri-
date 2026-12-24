@@ -57,8 +57,12 @@ try {
         -c "ALTER DATABASE $targetDb SET search_path = public, extensions;"
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    docker exec $container pg_restore --exit-on-error --no-owner --no-privileges --single-transaction `
-        -U postgres -d $targetDb /tmp/staging.dump
+    # Supabase dumps carry a vendor column option (pg_attver) that stock
+    # PostgreSQL rejects; strip it from the restore script.
+    docker exec $container pg_restore --no-owner --no-privileges -f /tmp/staging.sql /tmp/staging.dump
+    docker exec $container sed -i '/ SET (pg_attver=[0-9]*);$/d' /tmp/staging.sql
+    docker exec $container psql -X -q -v ON_ERROR_STOP=1 --single-transaction `
+        -U postgres -d $targetDb -o /dev/null -f /tmp/staging.sql
     $timer.Stop()
 
     $postgis = docker exec $container psql -XAt -v ON_ERROR_STOP=1 -U postgres -d $targetDb -c 'SELECT extensions.postgis_version()'
