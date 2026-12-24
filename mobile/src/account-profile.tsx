@@ -1,19 +1,40 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { ApiError, type UserProfileSummary, type createApi } from './api';
-import { Button, Card, ConfirmModal, Field, Heading, Notice, palette, styles, useCopy } from './ui';
+import { ApiError, readProfileChange, type UserProfileSummary, type createApi } from './api';
+import { Avatar, pickAvatar } from './avatar';
+import {
+  Button,
+  Card,
+  ConfirmModal,
+  Field,
+  Heading,
+  InfoNotice,
+  Notice,
+  Screen,
+  palette,
+  styles,
+  useCopy,
+} from './ui';
 
 const PHONE_PATTERN = /^\+?[0-9\s\-()]{8,20}$/;
 
 export function AccountProfile({
   api,
   profile,
+  avatar,
+  push,
+  onAvatar,
   onUpdated,
+  onSignOut,
   onDeleted,
   onClose,
 }: {
   api: ReturnType<typeof createApi>;
   profile: UserProfileSummary;
+  avatar: string | null;
+  push?: { enabled: boolean; busy: boolean; failed: boolean; onToggle: () => void };
+  onAvatar: (image: string | null) => void;
+  onSignOut: () => void;
   onUpdated: (updated: UserProfileSummary) => void;
   onDeleted: () => void;
   onClose: () => void;
@@ -24,10 +45,39 @@ export function AccountProfile({
   const [cityArea, setCityArea] = useState(profile.cityArea ?? '');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState(false);
+  const change = profile.profileChange;
   const [saveError, setSaveError] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  async function savePhoto(work: () => Promise<string | null | undefined>) {
+    if (photoBusy) return;
+    setPhotoBusy(true);
+    setPhotoError(false);
+    try {
+      const image = await work();
+      if (image !== undefined) onAvatar(image);
+    } catch {
+      setPhotoError(true);
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+  const choosePhoto = () =>
+    savePhoto(async () => {
+      const image = await pickAvatar();
+      if (!image) return undefined;
+      await api('/auth/me/avatar', { image }, 'PUT');
+      return 'data:image/jpeg;base64,' + image;
+    });
+  const removePhoto = () =>
+    savePhoto(async () => {
+      await api('/auth/me/avatar', undefined, 'DELETE');
+      return null;
+    });
 
   async function handleSave() {
     if (saving || deleting) return;
@@ -55,12 +105,17 @@ export function AccountProfile({
         'PATCH',
       )) as Partial<UserProfileSummary>;
 
-      onUpdated({
+      const updated = {
         ...profile,
         fullName: typeof response.fullName === 'string' ? response.fullName : trimmedName,
         phone: typeof response.phone === 'string' ? response.phone : trimmedPhone,
         cityArea: typeof response.cityArea === 'string' ? response.cityArea : trimmedCity,
-      });
+        profileChange: readProfileChange(response),
+      };
+      onUpdated(updated);
+      // Name and phone go back to the approved values while staff look at the change.
+      setFullName(updated.fullName);
+      setPhone(updated.phone);
       setSaved(true);
     } catch {
       setSaveError(c('profile.save_failed'));
@@ -90,36 +145,65 @@ export function AccountProfile({
   }
 
   return (
-    <View style={profileStyles.stack}>
-      <Card style={profileStyles.card}>
-        <View style={styles.rowBetween}>
-          <View style={profileStyles.titleWrap}>
-            <Heading>{c('profile.title')}</Heading>
-            <Text style={styles.subtitle}>{c('profile.subtitle')}</Text>
-          </View>
+    <Screen
+      header={
+        <View style={profileStyles.header}>
           <Button
             title={c('profile.back')}
-            variant="secondary"
+            variant="ghost"
             size="sm"
+            icon="arrow-back"
             disabled={saving || deleting}
             onPress={onClose}
           />
         </View>
-
-        <View style={profileStyles.metaGrid}>
-          {profile.email && (
-            <View style={profileStyles.metaItem}>
-              <Text style={profileStyles.metaLabel}>{c('profile.email_label')}</Text>
-              <Text style={profileStyles.metaValue}>{profile.email}</Text>
-            </View>
+      }
+    >
+      <View style={profileStyles.identity}>
+        <Avatar image={avatar} name={profile.fullName} size={96} />
+        <Heading>{profile.fullName ?? c('profile.my_account')}</Heading>
+        <Text style={styles.subtitle}>
+          {(profile.email ? profile.email + ' · ' : '') +
+            c(profile.role === 'mechanic' ? 'ui.mechanic_mode' : 'ui.customer_mode')}
+        </Text>
+        <View style={profileStyles.photoActions}>
+          <Button
+            title={c(avatar ? 'profile.photo_change' : 'profile.photo_add')}
+            variant="secondary"
+            size="sm"
+            icon="camera-outline"
+            disabled={photoBusy}
+            onPress={() => void choosePhoto()}
+          />
+          {avatar && (
+            <Button
+              title={c('profile.photo_remove')}
+              variant="ghost"
+              size="sm"
+              disabled={photoBusy}
+              onPress={() => void removePhoto()}
+            />
           )}
-          <View style={profileStyles.metaItem}>
-            <Text style={profileStyles.metaLabel}>{c('profile.role_label')}</Text>
-            <Text style={profileStyles.metaValue}>
-              {profile.role === 'mechanic' ? c('ui.mechanic_mode') : c('ui.customer_mode')}
-            </Text>
-          </View>
         </View>
+      </View>
+      {photoError && <Notice>{c('profile.photo_failed')}</Notice>}
+
+      <Card>
+        <View style={profileStyles.titleWrap}>
+          <Text accessibilityRole="header" style={styles.cardTitle}>
+            {c('profile.title')}
+          </Text>
+          <Text style={styles.subtitle}>{c('profile.approval_hint')}</Text>
+        </View>
+        {change?.status === 'pending' && (
+          <InfoNotice icon="time">
+            <Text style={profileStyles.pendingTitle}>{c('profile.pending_title')}</Text>
+            <Text style={styles.infoText}>
+              {[change.fullName, change.phone].filter(Boolean).join(' · ')}
+            </Text>
+          </InfoNotice>
+        )}
+        {change?.status === 'rejected' && <Notice>{c('profile.rejected')}</Notice>}
 
         <Field
           label={c('onboarding.full_name')}
@@ -156,9 +240,11 @@ export function AccountProfile({
 
         {saveError && <Notice>{saveError}</Notice>}
         {saved && (
-          <View style={profileStyles.successBanner}>
-            <Text style={profileStyles.successText}>{c('profile.saved')}</Text>
-          </View>
+          <InfoNotice icon="checkmark-circle">
+            <Text accessibilityLiveRegion="polite" style={styles.infoText}>
+              {c(change?.status === 'pending' ? 'profile.pending_saved' : 'profile.saved')}
+            </Text>
+          </InfoNotice>
         )}
 
         <Button
@@ -169,13 +255,38 @@ export function AccountProfile({
         />
       </Card>
 
-      <Card style={profileStyles.dangerCard}>
-        <Text style={profileStyles.dangerTitle}>{c('profile.danger_title')}</Text>
-        <Text style={profileStyles.dangerBody}>{c('profile.danger_body')}</Text>
+      <Card>
+        <Text accessibilityRole="header" style={styles.cardTitle}>
+          {c('profile.settings')}
+        </Text>
+        {push && (
+          <Button
+            title={c(push.enabled ? 'engagement.disable_push' : 'engagement.enable_push')}
+            variant="secondary"
+            icon={push.enabled ? 'notifications-off-outline' : 'notifications-outline'}
+            disabled={push.busy}
+            onPress={push.onToggle}
+          />
+        )}
+        {push?.failed && <Notice>{c('engagement.push_unavailable')}</Notice>}
+        <Button
+          title={c('account.sign_out')}
+          variant="secondary"
+          icon="log-out-outline"
+          disabled={saving || deleting || push?.busy}
+          onPress={onSignOut}
+        />
+      </Card>
+
+      <Card>
+        <Text accessibilityRole="header" style={styles.cardTitle}>
+          {c('profile.danger_title')}
+        </Text>
+        <Text style={styles.mutedText}>{c('profile.danger_body')}</Text>
         {deleteError && <Notice>{deleteError}</Notice>}
         <Button
           title={c(deleting ? 'profile.deleting' : 'profile.delete_button')}
-          variant="danger"
+          variant="dangerOutline"
           disabled={deleting || saving}
           onPress={() => {
             setDeleteError(null);
@@ -195,75 +306,36 @@ export function AccountProfile({
         onConfirm={() => void handleConfirmDelete()}
         onCancel={() => setConfirmDelete(false)}
       />
-    </View>
+    </Screen>
   );
 }
 
 const profileStyles = StyleSheet.create({
-  stack: {
-    gap: 14,
+  header: {
+    width: '100%',
+    maxWidth: 640,
+    alignSelf: 'center',
+    alignItems: 'flex-start',
+    paddingVertical: 8,
   },
-  card: {
-    padding: 18,
-    gap: 12,
+  identity: {
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 8,
   },
-  titleWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  metaGrid: {
+  photoActions: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 10,
-    backgroundColor: palette.surfaceMuted,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: palette.border,
-    padding: 12,
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 6,
   },
-  metaItem: {
-    minWidth: 130,
-    flex: 1,
+  titleWrap: {
     gap: 2,
   },
-  metaLabel: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: palette.textMuted,
-    textTransform: 'uppercase',
-  },
-  metaValue: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: palette.text,
-  },
-  successBanner: {
-    backgroundColor: palette.accentSoft,
-    borderWidth: 1,
-    borderColor: palette.accentBorder,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  successText: {
+  pendingTitle: {
     color: palette.primary,
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: '700',
-  },
-  dangerCard: {
-    padding: 18,
-    gap: 10,
-    backgroundColor: palette.dangerSoft,
-    borderColor: palette.dangerBorder,
-  },
-  dangerTitle: {
-    fontSize: 16,
-    fontWeight: '800',
-    color: palette.danger,
-  },
-  dangerBody: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: palette.textSecondary,
   },
 });
