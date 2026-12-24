@@ -391,7 +391,6 @@ export function ConfirmModal({
     >
       <View style={styles.modalBackdrop}>
         <View style={styles.modalCard}>
-          <View style={styles.modalAccentBar} />
           <Text style={styles.modalTitle}>{title}</Text>
           {detail && <Text style={styles.modalDetail}>{detail}</Text>}
           <View style={styles.modalActions}>
@@ -573,9 +572,7 @@ export const styles = StyleSheet.create({
     backgroundColor: palette.bg,
   },
   screen: {
-    paddingHorizontal: 16,
-    paddingTop: 48,
-    paddingBottom: 40,
+    paddingTop: 16,
     gap: 14,
     maxWidth: 640,
     width: '100%',
@@ -592,17 +589,19 @@ export const styles = StyleSheet.create({
     gap: 2,
   },
   heading: {
-    fontSize: 20,
+    fontSize: 22,
     fontWeight: '800',
     color: palette.text,
-    letterSpacing: -0.3,
+    letterSpacing: -0.4,
   },
   subtitle: {
-    fontSize: 13,
+    fontSize: 14,
     color: palette.textMuted,
-    lineHeight: 18,
+    lineHeight: 20,
   },
   buttonBase: {
+    flexDirection: 'row',
+    gap: 8,
     paddingVertical: 13,
     paddingHorizontal: 18,
     minHeight: 50,
@@ -721,18 +720,20 @@ export const styles = StyleSheet.create({
     gap: 8,
   },
   chip: {
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 12,
-    borderWidth: 1.5,
+    minHeight: 40,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
   },
   chipDefault: {
-    backgroundColor: palette.surfaceMuted,
-    borderColor: palette.border,
+    backgroundColor: palette.surface,
+    borderColor: palette.borderStrong,
   },
   chipSelected: {
     backgroundColor: palette.accentSoft,
-    borderColor: palette.accent,
+    borderColor: palette.primary,
   },
   chipText: {
     fontSize: 13,
@@ -928,7 +929,7 @@ export const styles = StyleSheet.create({
     width: '100%',
     maxWidth: 380,
     backgroundColor: palette.surface,
-    borderRadius: 24,
+    borderRadius: 18,
     padding: 22,
     gap: 14,
     borderWidth: 1,
@@ -938,13 +939,6 @@ export const styles = StyleSheet.create({
     shadowOpacity: 0.2,
     shadowRadius: 24,
     elevation: 8,
-  },
-  modalAccentBar: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: palette.accent,
-    alignSelf: 'center',
   },
   modalTitle: {
     fontSize: 18,
