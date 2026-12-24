@@ -190,6 +190,11 @@
 - Local verification passed Prettier, workspace lint, backend/admin/mobile TypeScript checks, 37 backend unit tests (including 4 health/readiness tests), and 54 mobile tests.
 - Pinned `search_path` to `public, extensions` on the nine trigger functions flagged by the Supabase security advisor (`PinFunctionSearchPath1763740000000`), with an integration test that fails if any PL/pgSQL function in `public` is left unpinned.
 - Updated the manual restore drill to PostgreSQL 17 and ran it against a disposable, freshly migrated PostgreSQL 17 database: restore, wallet reconciliation and the API readiness probe passed. It has not yet run against staging itself.
+- Reworked the customer experience for app version 0.5.0. Signed-out users start on a welcome page with separate sign-in, sign-up and password reset pages. Home, My requests, a new request, nearby mechanics and vehicles are separate pages with a fixed navigation bar. Forms stay above the keyboard, and sign-up and sign-out both lead to an empty sign-in page.
+- Each vehicle can have one unfinished request. Customers can cancel until the work is completed, which releases any commission hold and notifies the assigned mechanic.
+- Name and phone changes wait in the **Profile changes** staff queue (support scope). Users can add a profile picture, stored as a JPEG of up to 64 KB.
+- Added a public landing page at `https://mistri.aiuohall.dev` with search metadata, `robots.txt` and a sitemap. Staff and account pages stay out of search results.
+- Version 0.5.0 adds native photo modules, so it needs a new app build and cannot be sent as an over-the-air update. Keyboard behaviour, the photo picker and password autofill still need a check on real phones.
 - The [Phase 10 guide](PHASE_10_SPEC.md) includes the Render/Vercel setup, deployment record, repeatable restore drill and remaining staging and pilot checks.
 
 ## Next checkpoint
