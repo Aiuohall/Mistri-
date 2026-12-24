@@ -6,6 +6,7 @@ import { auth } from '../src/auth';
 import { Customer } from '../src/customer';
 import { AppLocaleProvider } from '../src/i18n/app-locale';
 import { Mechanic } from '../src/mechanic';
+import { pickAvatar } from '../src/avatar';
 
 jest.mock('../src/auth', () => ({
   apiUrl: 'https://api.example.com',
@@ -25,6 +26,10 @@ jest.mock('../src/auth', () => ({
     },
   },
 }));
+jest.mock('../src/avatar', () => ({
+  ...jest.requireActual('../src/avatar'),
+  pickAvatar: jest.fn(),
+}));
 jest.mock('../src/customer', () => ({ Customer: jest.fn(() => null) }));
 jest.mock('../src/mechanic', () => ({ Mechanic: jest.fn(() => null) }));
 jest.mock('../src/mechanic-location', () => ({
@@ -35,12 +40,18 @@ const client = auth!.auth;
 const session = { user: { id: 'customer-1' }, access_token: 'token' } as Session;
 const originalFetch = globalThis.fetch;
 const fetchMock = jest.fn();
+// Answered apart from the queued responses, so its timing cannot shift them.
+const avatarFetch = jest.fn();
+const routedFetch = (url: string, init?: RequestInit) =>
+  url.endsWith('/auth/me/avatar') ? avatarFetch(url, init) : fetchMock(url, init);
 let sessionChanged: Parameters<typeof client.onAuthStateChange>[0];
 
 beforeEach(() => {
   jest.clearAllMocks();
-  globalThis.fetch = fetchMock;
+  globalThis.fetch = routedFetch as typeof fetch;
   fetchMock.mockReset();
+  avatarFetch.mockReset();
+  avatarFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ image: null }) });
   jest.mocked(client.getSession).mockResolvedValue({ data: { session }, error: null });
   jest.mocked(client.signOut).mockResolvedValue({ error: null });
   jest
@@ -67,12 +78,19 @@ beforeEach(() => {
     sessionChanged = callback;
     return { data: { subscription: { id: 'test', callback, unsubscribe: jest.fn() } } };
   });
-  jest.mocked(Customer).mockImplementation(() => <Text>Customer area</Text>);
+  jest.mocked(Customer).mockImplementation(({ header }) => (
+    <>
+      {header}
+      <Text>Customer area</Text>
+    </>
+  ));
   jest.mocked(Mechanic).mockImplementation(() => <Text>Mechanic area</Text>);
 });
 afterAll(() => {
   globalThis.fetch = originalFetch;
 });
+
+const WELCOME = 'Broken down? Get a mechanic to where you are.';
 
 async function account() {
   return render(
@@ -80,6 +98,12 @@ async function account() {
       <Account />
     </AppLocaleProvider>,
   );
+}
+
+type Ui = Awaited<ReturnType<typeof account>>;
+async function openFromWelcome(ui: Ui, button: 'Sign in' | 'Create account') {
+  await waitFor(() => expect(ui.getByText(WELCOME)).toBeOnTheScreen());
+  await fireEvent.press(ui.getByRole('button', { name: button }));
 }
 
 it('mounts the mechanic workflow for verified mechanic profiles', async () => {
@@ -169,16 +193,17 @@ it('does not reuse a customer role when the authenticated user changes to a mech
   expect(fetchMock).toHaveBeenCalledTimes(calls);
 });
 
-it('sends a password reset email from the sign-in screen', async () => {
+it('sends a password reset email from its own page and returns to sign-in', async () => {
   jest.mocked(client.getSession).mockResolvedValue({ data: { session: null }, error: null });
   const ui = await account();
-  await waitFor(() =>
-    expect(ui.getByRole('button', { name: 'Forgot password?' })).toBeOnTheScreen(),
-  );
-  expect(ui.getByRole('button', { name: 'Forgot password?' })).toBeDisabled();
-
+  await openFromWelcome(ui, 'Sign in');
   await fireEvent.changeText(ui.getByLabelText('Email'), 'driver@example.com');
   await fireEvent.press(ui.getByRole('button', { name: 'Forgot password?' }));
+
+  expect(ui.getByText('Reset your password')).toBeOnTheScreen();
+  expect(ui.queryByLabelText('Password')).toBeNull();
+  expect(ui.getByLabelText('Email').props.value).toBe('driver@example.com');
+  await fireEvent.press(ui.getByRole('button', { name: 'Send reset link' }));
 
   await waitFor(() =>
     expect(
@@ -194,7 +219,7 @@ it('sends a password reset email from the sign-in screen', async () => {
 it('keeps Sign in and Create account enabled before typing and navigates cleanly to sign-up', async () => {
   jest.mocked(client.getSession).mockResolvedValue({ data: { session: null }, error: null });
   const ui = await account();
-  await waitFor(() => expect(ui.getByRole('button', { name: 'Create account' })).toBeOnTheScreen());
+  await openFromWelcome(ui, 'Sign in');
 
   expect(ui.getByRole('button', { name: 'Sign in' })).toBeEnabled();
   expect(ui.getByRole('button', { name: 'Create account' })).toBeEnabled();
@@ -246,9 +271,7 @@ it('redirects to a clean login screen with cleared inputs after email confirmati
 
   try {
     const ui = await account();
-    await waitFor(() =>
-      expect(ui.getByRole('button', { name: 'Create account' })).toBeOnTheScreen(),
-    );
+    await openFromWelcome(ui, 'Sign in');
 
     await fireEvent.changeText(ui.getByLabelText('Email'), 'old@example.com');
     await fireEvent.changeText(ui.getByLabelText('Password'), 'OldPass123');
@@ -274,6 +297,90 @@ it('redirects to a clean login screen with cleared inputs after email confirmati
   } finally {
     Linking.addEventListener = originalAddEventListener;
   }
+});
+
+it('fades the confirmation notice out of the empty sign-in page', async () => {
+  jest.useFakeTimers();
+  try {
+    jest.mocked(client.getSession).mockResolvedValue({ data: { session: null }, error: null });
+    const ui = await account();
+    await openFromWelcome(ui, 'Create account');
+    await fireEvent.changeText(ui.getByLabelText('Email'), 'newdriver@example.com');
+    await fireEvent.changeText(ui.getByLabelText('Password'), 'StrongPass123');
+    await fireEvent.changeText(ui.getByLabelText('Confirm password'), 'StrongPass123');
+    await fireEvent.press(ui.getByRole('button', { name: 'Create account' }));
+    await waitFor(() =>
+      expect(ui.getByText('Check your email to confirm your account.')).toBeOnTheScreen(),
+    );
+    await act(async () => {
+      jest.advanceTimersByTime(15_000);
+    });
+    expect(ui.queryByText('Check your email to confirm your account.')).toBeNull();
+    expect(ui.getByText('Welcome back')).toBeOnTheScreen();
+    expect(ui.getByLabelText('Email').props.value).toBe('');
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+it('shows an empty sign-in page after signing out', async () => {
+  jest.mocked(client.getSession).mockResolvedValue({ data: { session: null }, error: null });
+  jest.mocked(client.signInWithPassword).mockImplementation(async () => {
+    jest.mocked(client.getSession).mockResolvedValue({ data: { session }, error: null });
+    return { data: { session, user: session.user }, error: null };
+  });
+  fetchMock.mockResolvedValue({ ok: true, json: async () => ({ role: 'customer' }) });
+  const ui = await account();
+  await openFromWelcome(ui, 'Sign in');
+  await fireEvent.changeText(ui.getByLabelText('Email'), 'driver@example.com');
+  await fireEvent.changeText(ui.getByLabelText('Password'), 'StrongPass123');
+  await fireEvent.press(ui.getByRole('button', { name: 'Sign in' }));
+  await waitFor(() => expect(ui.getByText('Customer area')).toBeOnTheScreen());
+
+  await fireEvent.press(ui.getByRole('button', { name: 'Profile' }));
+  await fireEvent.press(ui.getByRole('button', { name: 'Sign out' }));
+  await waitFor(() => expect(ui.getByText('Welcome back')).toBeOnTheScreen());
+  expect(ui.getByLabelText('Email').props.value).toBe('');
+  expect(ui.getByLabelText('Password').props.value).toBe('');
+  expect(client.signOut).toHaveBeenCalledWith({ scope: 'local' });
+});
+
+it('keeps the approved name while a change waits for staff, and saves a profile picture', async () => {
+  const me = {
+    id: 'customer-1',
+    email: 'driver@example.com',
+    phone: '+8801711111111',
+    fullName: 'Ratul',
+    cityArea: 'Dhanmondi, Dhaka',
+    role: 'customer',
+    onboardingCompleted: true,
+    walletSandbox: false,
+  };
+  fetchMock.mockResolvedValueOnce({ ok: true, json: async () => me }).mockResolvedValueOnce({
+    ok: true,
+    json: async () => ({
+      ...me,
+      profileChange: { fullName: 'Abu Ratul', phone: null, status: 'pending' },
+    }),
+  });
+  const ui = await account();
+  await waitFor(() => expect(ui.getByText('Customer area')).toBeOnTheScreen());
+  await fireEvent.press(ui.getByRole('button', { name: 'Profile' }));
+  await fireEvent.changeText(ui.getByLabelText('Full name'), 'Abu Ratul');
+  await fireEvent.press(ui.getByRole('button', { name: 'Save changes' }));
+
+  await waitFor(() => expect(ui.getByText('Waiting for approval')).toBeOnTheScreen());
+  expect(ui.getByText('Abu Ratul')).toBeOnTheScreen();
+  expect(ui.getByLabelText('Full name').props.value).toBe('Ratul');
+  expect(ui.queryByText('Profile updated successfully.')).toBeNull();
+
+  jest.mocked(pickAvatar).mockResolvedValue('/9j/AAAA');
+  await fireEvent.press(ui.getByRole('button', { name: 'Add profile picture' }));
+  await waitFor(() => expect(ui.getByRole('button', { name: 'Remove picture' })).toBeOnTheScreen());
+  expect(avatarFetch).toHaveBeenCalledWith(
+    'https://api.example.com/auth/me/avatar',
+    expect.objectContaining({ method: 'PUT', body: JSON.stringify({ image: '/9j/AAAA' }) }),
+  );
 });
 
 it('guides a newly verified user through Customer vs Mechanic onboarding', async () => {
