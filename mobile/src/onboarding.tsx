@@ -1,7 +1,18 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { createApi, UserProfileSummary } from './api';
-import { Button, Card, Field, Heading, Notice, SelectChip, palette, styles, useCopy } from './ui';
+import {
+  Button,
+  Card,
+  Field,
+  Heading,
+  Icon,
+  Notice,
+  SelectChip,
+  palette,
+  styles,
+  useCopy,
+} from './ui';
 
 type Api = ReturnType<typeof createApi>;
 
@@ -143,7 +154,7 @@ export function Onboarding({
           ]}
         >
           <View style={onboardingStyles.roleIconWrap}>
-            <Text style={onboardingStyles.roleIcon}>🚗</Text>
+            <Icon name="car" size={24} />
           </View>
           <View style={onboardingStyles.roleTextWrap}>
             <Text style={onboardingStyles.roleTitle}>{c('onboarding.role_customer_title')}</Text>
@@ -161,7 +172,7 @@ export function Onboarding({
           ]}
         >
           <View style={onboardingStyles.roleIconWrap}>
-            <Text style={onboardingStyles.roleIcon}>🔧</Text>
+            <Icon name="construct" size={24} />
           </View>
           <View style={onboardingStyles.roleTextWrap}>
             <Text style={onboardingStyles.roleTitle}>{c('onboarding.role_mechanic_title')}</Text>
@@ -290,7 +301,7 @@ export function Onboarding({
                 return (
                   <SelectChip
                     key={item}
-                    title={(selected ? '✓ ' : '') + item.replace('_', ' ')}
+                    title={item.replace('_', ' ')}
                     selected={selected}
                     onPress={() => toggleService(item)}
                   />
@@ -315,7 +326,6 @@ export function Onboarding({
         title={c(
           role === 'mechanic' ? 'onboarding.submit_mechanic' : 'onboarding.complete_customer',
         )}
-        variant="accent"
         disabled={busy}
         onPress={() => void submit()}
       />
@@ -365,9 +375,6 @@ const onboardingStyles = StyleSheet.create({
     borderColor: palette.border,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  roleIcon: {
-    fontSize: 22,
   },
   roleTextWrap: {
     flex: 1,
