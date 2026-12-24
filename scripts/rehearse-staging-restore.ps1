@@ -46,15 +46,22 @@ try {
     docker exec -e "STAGING_DATABASE_URL=$($env:STAGING_DATABASE_URL)" $container `
         sh -c 'pg_dump --schema=public --no-owner --no-privileges -Fc "$STAGING_DATABASE_URL" -f /tmp/staging.dump'
 
-    docker exec $container psql -XAt -v ON_ERROR_STOP=1 -U postgres -d $targetDb `
-        -c 'CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS "uuid-ossp"; CREATE EXTENSION IF NOT EXISTS pgcrypto;'
+    # The dump recreates the public schema, so start the target without one.
+    # Supabase keeps extensions in their own schema and on the default search_path.
+    docker exec $container psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d $targetDb `
+        -c 'DROP SCHEMA public CASCADE;' `
+        -c 'CREATE SCHEMA IF NOT EXISTS extensions;' `
+        -c 'CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;' `
+        -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions;' `
+        -c 'CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;' `
+        -c "ALTER DATABASE $targetDb SET search_path = public, extensions;"
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
     docker exec $container pg_restore --exit-on-error --no-owner --no-privileges --single-transaction `
         -U postgres -d $targetDb /tmp/staging.dump
     $timer.Stop()
 
-    $postgis = docker exec $container psql -XAt -v ON_ERROR_STOP=1 -U postgres -d $targetDb -c 'SELECT PostGIS_Version()'
+    $postgis = docker exec $container psql -XAt -v ON_ERROR_STOP=1 -U postgres -d $targetDb -c 'SELECT extensions.postgis_version()'
     $migrations = docker exec $container psql -XAt -v ON_ERROR_STOP=1 -U postgres -d $targetDb -c 'SELECT count(*) FROM typeorm_migrations'
     $discrepancies = docker exec $container psql -XAt -v ON_ERROR_STOP=1 -U postgres -d $targetDb -c @"
 SELECT count(*)
