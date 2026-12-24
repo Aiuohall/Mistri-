@@ -2,7 +2,7 @@
   "expo": {
     "name": "Mistri",
     "slug": "mistri",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "runtimeVersion": {
       "policy": "appVersion"
     },
@@ -22,7 +22,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.aiuohall.mistri",
-      "buildNumber": "4",
+      "buildNumber": "5",
       "supportsTablet": false,
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
@@ -32,7 +32,7 @@
     },
     "android": {
       "package": "com.aiuohall.mistri",
-      "versionCode": 4,
+      "versionCode": 5,
       "icon": "./assets/icon.png",
       "permissions": ["android.permission.VIBRATE"],
       "adaptiveIcon": {
@@ -56,6 +56,14 @@
         }
       ],
       "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Mistri to open the photo you choose as your profile picture.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ],
       [
         "expo-notifications",
         {
