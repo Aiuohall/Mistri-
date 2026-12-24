@@ -4,6 +4,8 @@ import { AppState, Platform, Vibration } from 'react-native';
 import { ALERT_SOUND_DATA_URI, MESSAGE_SOUND_DATA_URI } from './alert-sound-data';
 
 export const JOB_CALLS_CHANNEL_ID = 'job-calls-v2';
+/** Rings at alarm volume, so a muted media volume cannot leave a call silent. */
+export const JOB_ALARM_CHANNEL_ID = 'job-calls-alarm';
 export const JOB_MESSAGES_CHANNEL_ID = 'job-messages';
 export const JOB_UPDATES_CHANNEL_ID = 'job-updates-v2';
 export const ALERT_MIN_DURATION_MS = 12_000;
@@ -18,6 +20,8 @@ let preparingMsgPlayer: Promise<AudioPlayer | null> | null = null;
 let activeAlertStopTimer: ReturnType<typeof setTimeout> | null = null;
 let activeAlertVibeTimer: ReturnType<typeof setInterval> | null = null;
 let activeWebCtx: AudioContext | null = null;
+let activeAlarmId: string | null = null;
+let alertRun = 0;
 
 export async function ensureNotificationChannels(): Promise<void> {
   if (Platform.OS === 'web' || !isStandalone || channelsConfigured) return;
@@ -45,6 +49,18 @@ export async function ensureNotificationChannels(): Promise<void> {
         enableVibrate: true,
         lockscreenVisibility: notifications.AndroidNotificationVisibility.PUBLIC,
       });
+      await notifications.setNotificationChannelAsync(JOB_ALARM_CHANNEL_ID, {
+        name: 'New job calls (app open)',
+        importance: notifications.AndroidImportance.MAX,
+        sound: 'new_job_alert.wav',
+        audioAttributes: {
+          usage: notifications.AndroidAudioUsage.ALARM,
+          contentType: notifications.AndroidAudioContentType.SONIFICATION,
+        },
+        vibrationPattern: [0, 500, 250, 500, 250, 500, 250, 500],
+        enableVibrate: true,
+        lockscreenVisibility: notifications.AndroidNotificationVisibility.PUBLIC,
+      });
       await notifications.setNotificationChannelAsync(JOB_MESSAGES_CHANNEL_ID, {
         name: 'Job chat messages',
         importance: notifications.AndroidImportance.HIGH,
@@ -68,6 +84,12 @@ export async function ensureNotificationChannels(): Promise<void> {
 }
 
 export function stopIncomingJobAlert(): void {
+  alertRun += 1;
+  if (activeAlarmId) {
+    const id = activeAlarmId;
+    activeAlarmId = null;
+    void dismissAlarm(id);
+  }
   if (activeAlertStopTimer) {
     clearTimeout(activeAlertStopTimer);
     activeAlertStopTimer = null;
@@ -95,6 +117,45 @@ export function stopIncomingJobAlert(): void {
     }
   } catch {
     // Ignore unsupported platform errors.
+  }
+}
+
+async function dismissAlarm(id: string): Promise<void> {
+  try {
+    const notifications = await import('expo-notifications');
+    await notifications.dismissNotificationAsync(id);
+  } catch {
+    // The notification may already be gone.
+  }
+}
+
+/** Android only: rings through the alarm channel. False when notifications are not allowed. */
+async function ringAlarmChannel(
+  run: number,
+  content: { title: string; body: string; jobId?: string },
+): Promise<boolean> {
+  if (Platform.OS !== 'android' || !isStandalone) return false;
+  try {
+    await ensureNotificationChannels();
+    const notifications = await import('expo-notifications');
+    if (!(await notifications.getPermissionsAsync()).granted) return false;
+    const channel = await notifications.getNotificationChannelAsync(JOB_ALARM_CHANNEL_ID);
+    // People can silence a channel in the phone settings.
+    if (!channel || channel.importance < notifications.AndroidImportance.DEFAULT) return false;
+    const id = await notifications.scheduleNotificationAsync({
+      content: {
+        title: content.title,
+        body: content.body,
+        sound: 'new_job_alert.wav',
+        data: content.jobId ? { jobId: content.jobId, kind: 'available' } : {},
+      },
+      trigger: { channelId: JOB_ALARM_CHANNEL_ID },
+    });
+    if (run === alertRun) activeAlarmId = id;
+    else await dismissAlarm(id);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -251,7 +312,7 @@ async function preloadMessagePlayer(): Promise<AudioPlayer | null> {
   return preparingMsgPlayer;
 }
 
-async function playNativeAlertSound(durationMs: number): Promise<boolean> {
+async function playNativeAlertSound(): Promise<boolean> {
   try {
     const expoAudio = await import('expo-audio');
     if (typeof expoAudio.setIsAudioActiveAsync === 'function') {
@@ -265,10 +326,9 @@ async function playNativeAlertSound(durationMs: number): Promise<boolean> {
       await player.seekTo(0).catch(() => undefined);
     }
     player.play();
-    activeAlertStopTimer = setTimeout(() => {
-      stopIncomingJobAlert();
-    }, durationMs);
-    return true;
+    // play() does not report a refused start, so check that it is really running.
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    return player.playing || player.currentTime > 0;
   } catch (err) {
     console.warn('[Mistri audio play error]', err);
     if (cachedCallPlayer) {
@@ -307,12 +367,18 @@ export async function playIncomingJobAlert(options?: {
   triggerVibration();
   activeAlertVibeTimer = setInterval(triggerVibration, 2_200);
 
-  const playedAudio = await playNativeAlertSound(durationMs);
-  if (!playedAudio) {
-    activeAlertStopTimer = setTimeout(() => {
-      stopIncomingJobAlert();
-    }, durationMs);
+  const run = alertRun;
+  activeAlertStopTimer = setTimeout(() => {
+    stopIncomingJobAlert();
+  }, durationMs);
+  if (options?.title && options.body) {
+    const { title, body, jobId } = options;
+    if (await ringAlarmChannel(run, { title, body, jobId })) return true;
+    if (run !== alertRun) return false;
   }
+
+  const playedAudio = await playNativeAlertSound();
+  if (run !== alertRun) return playedAudio;
 
   const isBackground = AppState.currentState === 'background';
   if ((!playedAudio || isBackground) && options?.title && options?.body) {
