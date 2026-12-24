@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { Linking, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import * as Location from 'expo-location';
 import {
   ApiError,
@@ -16,6 +16,7 @@ import { distanceMetersBetween } from './map/google-maps';
 import { MapProvider } from './map/map-provider';
 import { JobConversation, JobReview } from './job-engagement';
 import { JobPricing } from './settlement';
+import { QUICK_ISSUES, VEHICLE_TYPES, useServiceLabels } from './service-labels';
 import { useJobUpdate, useMechanicLiveLocation } from './job-updates';
 import {
   BottomNav,
@@ -23,25 +24,26 @@ import {
   Card,
   ConfirmModal,
   Field,
+  Icon,
   JobProgressStepper,
   Notice,
+  Screen,
   SectionTitle,
   SelectChip,
   StatusBadge,
   palette,
   styles,
+  useBackAction,
   useCopy,
+  type IconName,
 } from './ui';
 
 const NEARBY_RADIUS_METERS = 50_000;
-const types = ['car', 'motorcycle', 'cng', 'truck', 'other'] as const;
-const QUICK_ISSUES = [
-  { value: 'flat_tire', key: 'ui.issue_flat_tire' },
-  { value: 'battery', key: 'ui.issue_battery' },
-  { value: 'engine_start', key: 'ui.issue_engine' },
-  { value: 'brake_issue', key: 'ui.issue_brake' },
-  { value: 'towing', key: 'ui.issue_towing' },
-] as const;
+const VEHICLE_ICONS: Record<string, IconName> = {
+  car: 'car-outline',
+  motorcycle: 'bicycle-outline',
+  truck: 'bus-outline',
+};
 
 function CustomerActiveJobMap({ job }: { job: Job }) {
   const c = useCopy();
@@ -102,12 +104,19 @@ function CustomerActiveJobMap({ job }: { job: Job }) {
   );
 }
 
+/** The request that stops this vehicle from being used for another one. */
+function unfinishedJob(jobs: Job[], vehicleId: string): Job | undefined {
+  return jobs.find((job) => job.vehicle.id === vehicleId && !isHistoryJob(job));
+}
+
 export function Customer({
   api,
   expired,
   userId,
+  header,
 }: {
   api: ReturnType<typeof createApi>;
+  header?: ReactNode;
   expired: () => void;
   userId?: string;
 }) {
@@ -118,10 +127,11 @@ export function Customer({
   const [nearbyPoint, setNearbyPoint] = useState<{ latitude: number; longitude: number } | null>(
     null,
   );
-  const [tab, setTab] = useState<'jobs' | 'history' | 'nearby' | 'vehicle' | 'request'>('jobs');
+  const [tab, setTab] = useState<'home' | 'requests' | 'nearby' | 'vehicle' | 'request'>('home');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
+  const [conflict, setConflict] = useState<'vehicle' | 'request' | null>(null);
   const [label, setLabel] = useState('');
   const [type, setType] = useState('car');
   const [vehicleId, setVehicleId] = useState('');
@@ -132,7 +142,10 @@ export function Customer({
   const [detail, setDetail] = useState<string | null>(null);
   const [autoOpenChatJobId, setAutoOpenChatJobId] = useState<string | null>(null);
   const [messageAlertJobId, setMessageAlertJobId] = useState<string | null>(null);
-  const [confirm, setConfirm] = useState<{ id: string; action: string } | null>(null);
+  const [confirm, setConfirm] = useState<{
+    job: Job;
+    action: 'cancel' | 'confirm-cash-payment';
+  } | null>(null);
   const locationAttempt = useRef(0);
   const { coordinate: liveNearbyCoord } = useLiveLocation(tab === 'nearby' && Boolean(nearbyPoint));
   const displayedNearbyPoint = liveNearbyCoord ?? nearbyPoint;
@@ -145,29 +158,36 @@ export function Customer({
     setNearby(null);
     setLocationError(false);
     setConfirm(null);
+    setConflict(null);
     setTab(next);
+  };
+  useBackAction(tab === 'home' ? null : () => changeTab('home'));
+  const openRequest = (id: string) => {
+    changeTab('requests');
+    setDetail(id);
   };
   const handleError = (e: unknown) => {
     if (e instanceof ApiError && e.status === 401) expired();
     else setError(true);
   };
-  const applyVehicles = (list: Vehicle[]) => {
-    setVehicles(list);
-    setVehicleId((current) => (list.some((v) => v.id === current) ? current : (list[0]?.id ?? '')));
+  const apply = (vehicleList: Vehicle[], jobList: Job[]) => {
+    setVehicles(vehicleList);
+    setJobs(jobList);
+    // Start on a vehicle that can actually be used for a new request.
+    const free = vehicleList.filter((v) => !unfinishedJob(jobList, v.id));
+    setVehicleId((current) =>
+      free.some((v) => v.id === current) ? current : ((free[0] ?? vehicleList[0])?.id ?? ''),
+    );
   };
   const refresh = async () => {
     const [v, j] = await Promise.all([api('/vehicles'), api('/service-requests/mine')]);
-    applyVehicles(readList(v, isVehicle));
-    setJobs(readList(j, isJob));
+    apply(readList(v, isVehicle), readList(j, isJob));
   };
   useEffect(() => {
     let active = true;
     Promise.all([api('/vehicles'), api('/service-requests/mine')])
       .then(([v, j]) => {
-        if (active) {
-          applyVehicles(readList(v, isVehicle));
-          setJobs(readList(j, isJob));
-        }
+        if (active) apply(readList(v, isVehicle), readList(j, isJob));
       })
       .catch((e) => {
         if (active) handleError(e);
@@ -198,8 +218,7 @@ export function Customer({
         const updated = readList(result, isJob);
         setJobs(updated);
         if (open && jobId && updated.some((job) => job.id === jobId)) {
-          changeTab('jobs');
-          setDetail(jobId);
+          openRequest(jobId);
           if (kind === 'message') setAutoOpenChatJobId(jobId);
         }
       })
@@ -209,6 +228,7 @@ export function Customer({
     if (busy) return;
     setBusy(true);
     setError(false);
+    setConflict(null);
     try {
       await work();
     } catch (e) {
@@ -289,107 +309,276 @@ export function Customer({
     c('ui.step_done'),
   ];
 
-  const activeJobCount = jobs.filter((job) => !isHistoryJob(job)).length;
+  const currentJobs = jobs.filter((job) => !isHistoryJob(job));
+  const previousJobs = jobs.filter(isHistoryJob);
+  const blockingJob = unfinishedJob(jobs, vehicleId);
+  const { issueLabel, vehicleTypeLabel } = useServiceLabels();
+
+  const renderJob = (j: Job, withDetails: boolean) => {
+    const timestamp = formatJobTimestamp(j);
+    const open = withDetails && detail === j.id;
+    return (
+      <Card key={j.id}>
+        <View style={styles.rowBetween}>
+          <Text style={[styles.cardTitle, customerStyles.flexTitle]}>
+            {j.vehicle.label} · {issueLabel(j.serviceType)}
+          </Text>
+          <StatusBadge status={j.status} label={c(`status.${j.status}`)} />
+        </View>
+        {['assigned', 'en_route', 'arrived', 'in_progress', 'completed'].includes(j.status) && (
+          <JobProgressStepper status={j.status} labels={stepLabels} />
+        )}
+        {!open && j.mechanic && (
+          <Text style={styles.bodyText}>
+            {c('history.mechanic_label')}: {j.mechanic.displayName}
+          </Text>
+        )}
+        {timestamp && (
+          <Text style={styles.mutedText}>
+            {c('history.date_label')}: {timestamp}
+          </Text>
+        )}
+        {open && (
+          <View style={customerStyles.detailsSection}>
+            <Text style={styles.bodyText}>{j.description}</Text>
+            <View style={customerStyles.metaRow}>
+              <Text style={customerStyles.metaChip}>
+                {j.latitude}, {j.longitude}
+              </Text>
+              {j.vehicle.registrationNumber && (
+                <Text style={customerStyles.metaChip}>{j.vehicle.registrationNumber}</Text>
+              )}
+            </View>
+            {j.mechanic && (
+              <View style={customerStyles.mechanicRow}>
+                <View style={customerStyles.roundIcon}>
+                  <Icon name="construct" />
+                </View>
+                <Text style={styles.cardTitle}>{j.mechanic.displayName}</Text>
+              </View>
+            )}
+            <CustomerActiveJobMap job={j} />
+            {j.mechanic && (
+              <JobConversation
+                key={j.id}
+                job={j}
+                api={api}
+                userId={userId}
+                autoOpen={autoOpenChatJobId === j.id}
+              />
+            )}
+            {j.priced && <JobPricing job={j} api={api} role="customer" />}
+            {(j.status === 'completed' || j.status === 'paid') && (
+              <JobReview jobId={j.id} api={api} />
+            )}
+          </View>
+        )}
+        {j.status === 'completed' && (
+          <Button
+            title={c('customer.confirm_cash_paid')}
+            icon="cash-outline"
+            disabled={busy}
+            onPress={() => setConfirm({ job: j, action: 'confirm-cash-payment' })}
+          />
+        )}
+        <View style={customerStyles.cardActions}>
+          <Button
+            title={c(open ? 'customer.hide_details' : 'customer.view_details')}
+            variant="secondary"
+            size="sm"
+            style={customerStyles.cardAction}
+            onPress={() => (open ? setDetail(null) : openRequest(j.id))}
+          />
+          {!isHistoryJob(j) && (
+            <Button
+              title={c('customer.cancel_request')}
+              variant="dangerOutline"
+              size="sm"
+              style={customerStyles.cardAction}
+              disabled={busy}
+              onPress={() => setConfirm({ job: j, action: 'cancel' })}
+            />
+          )}
+        </View>
+      </Card>
+    );
+  };
+  const refreshButton = (
+    <Button
+      title={c('customer.refresh')}
+      variant="ghost"
+      size="sm"
+      icon="refresh"
+      disabled={busy}
+      onPress={() => void run(refresh)}
+    />
+  );
 
   return (
-    <>
-      <BottomNav
-        items={[
-          {
-            key: 'jobs',
-            icon: '📋',
-            title: c('customer.my_requests'),
-            active: tab === 'jobs',
-            badgeCount: activeJobCount,
-            onPress: () => changeTab('jobs'),
-          },
-          {
-            key: 'request',
-            icon: '🆘',
-            title: c('customer.request_help'),
-            active: tab === 'request',
-            onPress: () => changeTab('request'),
-          },
-          {
-            key: 'nearby',
-            icon: '📍',
-            title: c('customer.nearby_mechanics'),
-            active: tab === 'nearby',
-            onPress: () => changeTab('nearby'),
-          },
-          {
-            key: 'vehicle',
-            icon: '🚗',
-            title: c('customer.add_vehicle'),
-            active: tab === 'vehicle',
-            onPress: () => changeTab('vehicle'),
-          },
-          {
-            key: 'history',
-            icon: '🕒',
-            title: c('history.tab'),
-            active: tab === 'history',
-            onPress: () => changeTab('history'),
-          },
-        ]}
-      />
-
+    <Screen
+      header={header}
+      pageKey={tab}
+      footer={
+        <BottomNav
+          items={[
+            {
+              key: 'home',
+              icon: 'home',
+              title: c('nav.home'),
+              active: tab === 'home',
+              onPress: () => changeTab('home'),
+            },
+            {
+              key: 'requests',
+              icon: 'list',
+              title: c('customer.my_requests'),
+              label: c('nav.requests'),
+              active: tab === 'requests',
+              badgeCount: currentJobs.length,
+              onPress: () => changeTab('requests'),
+            },
+            {
+              key: 'request',
+              icon: 'add-circle',
+              title: c('customer.request_help'),
+              label: c('nav.request'),
+              active: tab === 'request',
+              onPress: () => changeTab('request'),
+            },
+            {
+              key: 'nearby',
+              icon: 'location',
+              title: c('customer.nearby_mechanics'),
+              label: c('nav.nearby'),
+              active: tab === 'nearby',
+              onPress: () => changeTab('nearby'),
+            },
+            {
+              key: 'vehicle',
+              icon: 'car',
+              title: c('customer.your_vehicles'),
+              label: c('nav.vehicles'),
+              active: tab === 'vehicle',
+              onPress: () => changeTab('vehicle'),
+            },
+          ]}
+        />
+      }
+    >
       {messageAlertJobId && (
         <View accessibilityRole="alert" style={customerStyles.messageBanner}>
-          <Text style={customerStyles.messageBannerText}>
-            💬 {c('engagement.new_message_banner')}
-          </Text>
-          <View style={customerStyles.messageBannerActions}>
-            <Button
-              title={c('engagement.open_new_message')}
-              variant="accent"
-              size="sm"
-              onPress={() => {
-                const targetId = messageAlertJobId;
-                setMessageAlertJobId(null);
-                changeTab('jobs');
-                setDetail(targetId);
-                setAutoOpenChatJobId(targetId);
-              }}
-            />
-            <Button
-              title="✕"
-              variant="secondary"
-              size="sm"
-              onPress={() => setMessageAlertJobId(null)}
-            />
-          </View>
+          <Icon name="chatbubble-ellipses" color={palette.infoText} />
+          <Text style={customerStyles.messageBannerText}>{c('engagement.new_message_banner')}</Text>
+          <Button
+            title={c('engagement.open_new_message')}
+            size="sm"
+            onPress={() => {
+              setMessageAlertJobId(null);
+              openRequest(messageAlertJobId);
+              setAutoOpenChatJobId(messageAlertJobId);
+            }}
+          />
+          <Button
+            title={c('ui.dismiss')}
+            variant="ghost"
+            size="sm"
+            onPress={() => setMessageAlertJobId(null)}
+          />
         </View>
       )}
 
       {(loading || busy) && (
-        <View style={customerStyles.loadingPill}>
-          <Text accessibilityLiveRegion="polite" style={customerStyles.loadingText}>
-            {c('customer.loading')}
-          </Text>
-        </View>
+        <Text accessibilityLiveRegion="polite" style={styles.mutedText}>
+          {c('customer.loading')}
+        </Text>
       )}
       {error && <Notice>{c('customer.unable_to_save_or_load_check_your')}</Notice>}
+      {conflict && (
+        <Notice>
+          {c(conflict === 'vehicle' ? 'customer.vehicle_busy' : 'customer.request_changed')}
+        </Notice>
+      )}
+
+      {tab === 'home' && (
+        <>
+          <View style={customerStyles.hero}>
+            <Text accessibilityRole="header" style={customerStyles.heroTitle}>
+              {c('ui.hero_need_help_title')}
+            </Text>
+            <Text style={customerStyles.heroSubtitle}>{c('ui.hero_need_help_subtitle')}</Text>
+            <View style={customerStyles.issueGrid}>
+              {QUICK_ISSUES.map((item) => (
+                <Pressable
+                  key={item.value}
+                  accessibilityRole="button"
+                  accessibilityLabel={c(item.key)}
+                  onPress={() => {
+                    setService(item.value);
+                    changeTab('request');
+                  }}
+                  style={({ pressed }) => [customerStyles.issue, pressed && styles.buttonPressed]}
+                >
+                  <Icon name={item.icon} size={24} />
+                  <Text style={customerStyles.issueText}>{c(item.key)}</Text>
+                </Pressable>
+              ))}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={c('vehicleType.other')}
+                onPress={() => changeTab('request')}
+                style={({ pressed }) => [customerStyles.issue, pressed && styles.buttonPressed]}
+              >
+                <Icon name="ellipsis-horizontal" size={24} />
+                <Text style={customerStyles.issueText}>{c('vehicleType.other')}</Text>
+              </Pressable>
+            </View>
+          </View>
+          <SectionTitle title={c('customer.home_active')} right={refreshButton} />
+          {!loading && !error && !currentJobs.length && (
+            <Text style={styles.mutedText}>
+              {c(jobs.length ? 'customer.home_nothing_active' : 'customer.no_requests_yet')}
+            </Text>
+          )}
+          {currentJobs.map((j) => renderJob(j, false))}
+          <Button
+            title={c('ui.call_national_sos')}
+            variant="dangerOutline"
+            icon="call"
+            onPress={() => void Linking.openURL('tel:999').catch(() => undefined)}
+          />
+        </>
+      )}
+
+      {tab === 'requests' && (
+        <>
+          <SectionTitle title={c('customer.my_requests')} right={refreshButton} />
+          <Text accessibilityRole="header" style={customerStyles.groupTitle}>
+            {c('customer.current_requests')}
+          </Text>
+          {!loading && !error && !currentJobs.length && (
+            <Text style={styles.mutedText}>{c('customer.no_current_requests')}</Text>
+          )}
+          {currentJobs.map((j) => renderJob(j, true))}
+          <Text accessibilityRole="header" style={customerStyles.groupTitle}>
+            {c('customer.previous_requests')}
+          </Text>
+          {!loading && !error && !previousJobs.length && (
+            <Text style={styles.mutedText}>{c('customer.no_previous_requests')}</Text>
+          )}
+          {previousJobs.map((j) => renderJob(j, true))}
+        </>
+      )}
 
       {tab === 'nearby' && (
         <>
           <SectionTitle
             title={c('customer.nearby_mechanics')}
             subtitle={c('customer.search_nearby_prompt')}
-            right={
-              <Button
-                title={c('customer.refresh')}
-                variant="secondary"
-                size="sm"
-                disabled={busy}
-                onPress={() => void run(refresh)}
-              />
-            }
           />
           <Card>
             <Button
               title={c('customer.find_nearby_mechanics')}
-              variant="accent"
+              icon="search"
               disabled={busy}
               onPress={() => void run(searchNearby)}
             />
@@ -437,9 +626,12 @@ export function Customer({
                 </View>
               </View>
               {typeof m.averageRating === 'number' && typeof m.reviewCount === 'number' && (
-                <Text style={customerStyles.ratingText}>
-                  ★ {m.averageRating.toFixed(1)}/5 · {m.reviewCount} {c('engagement.rating_count')}
-                </Text>
+                <View style={customerStyles.ratingRow}>
+                  <Icon name="star" size={15} color={palette.warning} />
+                  <Text style={customerStyles.ratingText}>
+                    {m.averageRating.toFixed(1)} · {m.reviewCount} {c('engagement.rating_count')}
+                  </Text>
+                </View>
               )}
               {m.bio && <Text style={styles.bodyText}>{m.bio}</Text>}
               <View style={styles.chipRow}>
@@ -454,48 +646,45 @@ export function Customer({
 
       {tab === 'vehicle' && (
         <>
-          <SectionTitle
-            title={c('customer.your_vehicles')}
-            right={
-              <Button
-                title={c('customer.refresh')}
-                variant="secondary"
-                size="sm"
-                disabled={busy}
-                onPress={() => void run(refresh)}
-              />
-            }
-          />
-          <Card>
-            {!loading && !error && !vehicles.length && (
-              <Text style={styles.mutedText}>
-                {c('customer.add_your_first_vehicle_to_request_help')}
-              </Text>
-            )}
-            {vehicles.length > 0 && (
-              <View style={styles.chipRow}>
-                {vehicles.map((v) => (
-                  <View key={v.id} style={customerStyles.savedVehiclePill}>
-                    <Text style={customerStyles.savedVehicleText}>{v.label}</Text>
-                  </View>
-                ))}
+          <SectionTitle title={c('customer.your_vehicles')} />
+          {!loading && !error && !vehicles.length && (
+            <Text style={styles.mutedText}>
+              {c('customer.add_your_first_vehicle_to_request_help')}
+            </Text>
+          )}
+          {vehicles.map((v) => (
+            <Card key={v.id} style={customerStyles.vehicleRow}>
+              <View style={customerStyles.roundIcon}>
+                <Icon name={VEHICLE_ICONS[v.type] ?? 'car-outline'} />
               </View>
-            )}
+              <View style={customerStyles.flexTitle}>
+                <Text style={styles.cardTitle}>{v.label}</Text>
+                <Text style={styles.mutedText}>{vehicleTypeLabel(v.type)}</Text>
+              </View>
+            </Card>
+          ))}
+          <Card>
+            <Text accessibilityRole="header" style={styles.cardTitle}>
+              {c('customer.new_vehicle')}
+            </Text>
             <Field
               label={c('customer.vehicle_name')}
               value={label}
               onChangeText={setLabel}
               maxLength={100}
             />
-            <View style={styles.chipRow}>
-              {types.map((t) => (
-                <SelectChip
-                  key={t}
-                  title={(type === t ? '✓ ' : '') + c(`vehicleType.${t}`)}
-                  selected={type === t}
-                  onPress={() => setType(t)}
-                />
-              ))}
+            <View style={styles.field}>
+              <Text style={styles.fieldLabel}>{c('customer.vehicle_type')}</Text>
+              <View style={styles.chipRow}>
+                {VEHICLE_TYPES.map((t) => (
+                  <SelectChip
+                    key={t}
+                    title={c(`vehicleType.${t}`)}
+                    selected={type === t}
+                    onPress={() => setType(t)}
+                  />
+                ))}
+              </View>
             </View>
             <Button
               title={c('customer.save_vehicle')}
@@ -518,51 +707,33 @@ export function Customer({
         <>
           <SectionTitle
             title={c('customer.where_do_you_need_help')}
-            right={
-              <Button
-                title={c('customer.refresh')}
-                variant="secondary"
-                size="sm"
-                disabled={busy}
-                onPress={() => void run(refresh)}
-              />
-            }
+            subtitle={c('ui.hero_need_help_subtitle')}
           />
-          <Card style={customerStyles.sosCard}>
-            <View style={styles.rowBetween}>
-              <Text style={customerStyles.sosTitle}>{c('ui.emergency_sos_banner')}</Text>
-            </View>
-            <Button
-              title={c('ui.call_national_sos')}
-              variant="dangerOutline"
-              size="sm"
-              onPress={() => void Linking.openURL('tel:999').catch(() => undefined)}
-            />
-          </Card>
           <Card>
-            {!loading && !error && !vehicles.length && (
-              <View style={customerStyles.missingBanner}>
-                <Text style={customerStyles.missingBannerText}>
-                  {c('customer.missing_vehicle_hint')}
-                </Text>
-                <Button
-                  title={c('customer.add_vehicle')}
-                  variant="secondary"
-                  size="sm"
-                  onPress={() => changeTab('vehicle')}
-                />
+            {vehicles.length > 0 && (
+              <View style={styles.field}>
+                <Text style={styles.fieldLabel}>{c('customer.choose_vehicle')}</Text>
+                <View style={styles.chipRow}>
+                  {vehicles.map((v) => (
+                    <SelectChip
+                      key={v.id}
+                      title={v.label}
+                      selected={vehicleId === v.id}
+                      onPress={() => setVehicleId(v.id)}
+                    />
+                  ))}
+                </View>
               </View>
             )}
-            {vehicles.length > 0 && (
-              <View style={styles.chipRow}>
-                {vehicles.map((v) => (
-                  <SelectChip
-                    key={v.id}
-                    title={v.label}
-                    selected={vehicleId === v.id}
-                    onPress={() => setVehicleId(v.id)}
-                  />
-                ))}
+            {blockingJob && (
+              <View style={customerStyles.missingBanner}>
+                <Text style={customerStyles.missingBannerText}>{c('customer.vehicle_busy')}</Text>
+                <Button
+                  title={c('customer.see_request')}
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => openRequest(blockingJob.id)}
+                />
               </View>
             )}
             <View style={styles.field}>
@@ -580,7 +751,7 @@ export function Customer({
             </View>
             <Field
               label={c('customer.service_needed')}
-              value={service}
+              value={issueLabel(service)}
               onChangeText={setService}
               maxLength={50}
             />
@@ -594,6 +765,7 @@ export function Customer({
             <Button
               title={c('customer.use_my_current_location')}
               variant="secondary"
+              icon="locate"
               disabled={busy}
               onPress={() => void run(locate)}
             />
@@ -642,7 +814,7 @@ export function Customer({
                     : !point
                       ? c('customer.missing_location_hint')
                       : null;
-              if (!missingHint) return null;
+              if (!missingHint || blockingJob) return null;
               return (
                 <View style={customerStyles.missingBanner}>
                   <Text style={customerStyles.missingBannerText}>{missingHint}</Text>
@@ -662,6 +834,7 @@ export function Customer({
               variant="primary"
               disabled={
                 busy ||
+                !!blockingJob ||
                 !point ||
                 !vehicles.some((v) => v.id === vehicleId) ||
                 !validText(service, 50) ||
@@ -670,16 +843,24 @@ export function Customer({
               onPress={() =>
                 void run(async () => {
                   if (!point) return;
-                  await api('/service-requests', {
-                    vehicleId,
-                    serviceType: service.trim(),
-                    description: description.trim(),
-                    ...point,
-                  });
+                  try {
+                    await api('/service-requests', {
+                      vehicleId,
+                      serviceType: service.trim(),
+                      description: description.trim(),
+                      ...point,
+                    });
+                  } catch (e) {
+                    if (!(e instanceof ApiError && e.status === 409)) throw e;
+                    // Another phone or an earlier tap got there first.
+                    await refresh();
+                    setConflict('vehicle');
+                    return;
+                  }
                   setPoint(null);
                   setDescription('');
                   setService('');
-                  setTab('jobs');
+                  changeTab('requests');
                   await refresh();
                 })
               }
@@ -688,211 +869,122 @@ export function Customer({
         </>
       )}
 
-      {(tab === 'jobs' || tab === 'history') && (
-        <>
-          {tab === 'jobs' && (
-            <Card style={customerStyles.heroCard}>
-              <Text style={customerStyles.heroTitle}>{c('ui.hero_need_help_title')}</Text>
-              <Text style={customerStyles.heroSubtitle}>{c('ui.hero_need_help_subtitle')}</Text>
-              <View style={styles.chipRow}>
-                {QUICK_ISSUES.map((item) => (
-                  <SelectChip
-                    key={item.value}
-                    title={c(item.key)}
-                    selected={false}
-                    onPress={() => {
-                      setService(item.value);
-                      changeTab('request');
-                    }}
-                  />
-                ))}
-              </View>
-              <Button
-                title={c('ui.call_national_sos')}
-                variant="dangerOutline"
-                size="sm"
-                onPress={() => void Linking.openURL('tel:999').catch(() => undefined)}
-              />
-            </Card>
-          )}
-          <SectionTitle
-            title={c(tab === 'history' ? 'history.heading' : 'customer.my_requests')}
-            right={
-              <Button
-                title={c('customer.refresh')}
-                variant="secondary"
-                size="sm"
-                disabled={busy}
-                onPress={() => void run(refresh)}
-              />
+      <ConfirmModal
+        visible={Boolean(confirm)}
+        title={c(
+          confirm?.action === 'cancel' ? 'customer.cancel_title' : 'customer.confirm_this_action',
+        )}
+        detail={
+          confirm
+            ? c(
+                confirm.action !== 'cancel'
+                  ? 'customer.confirm_cash_paid'
+                  : confirm.job.status === 'open'
+                    ? 'customer.cancel_open_detail'
+                    : 'customer.cancel_accepted_detail',
+              )
+            : undefined
+        }
+        confirmLabel={c(
+          confirm?.action === 'cancel' ? 'customer.cancel_request' : 'customer.confirm',
+        )}
+        cancelLabel={c(confirm?.action === 'cancel' ? 'customer.keep_request' : 'customer.go_back')}
+        confirmVariant={confirm?.action === 'cancel' ? 'danger' : 'primary'}
+        disabled={busy}
+        onConfirm={() => {
+          if (!confirm) return;
+          const { job, action } = confirm;
+          void run(async () => {
+            let changed = false;
+            try {
+              await api('/service-requests/' + encodeURIComponent(job.id) + '/' + action, {});
+            } catch (e) {
+              if (!(e instanceof ApiError && e.status === 409)) throw e;
+              changed = true;
             }
-          />
-          {(() => {
-            const visibleJobs = tab === 'history' ? jobs.filter(isHistoryJob) : jobs;
-            return (
-              <>
-                {tab === 'history' && !loading && !error && visibleJobs.length > 0 && (
-                  <Card style={customerStyles.summaryHero}>
-                    <Text style={customerStyles.summaryHeroText}>
-                      {c('history.summary_prefix')} {visibleJobs.length}
-                    </Text>
-                  </Card>
-                )}
-                {!loading && !error && !visibleJobs.length && (
-                  <Card>
-                    <Text style={styles.mutedText}>
-                      {c(tab === 'history' ? 'history.empty' : 'customer.no_requests_yet')}
-                    </Text>
-                  </Card>
-                )}
-                {visibleJobs.map((j) => {
-                  const timestamp = formatJobTimestamp(j);
-                  return (
-                    <Card key={j.id}>
-                      <View style={styles.rowBetween}>
-                        <Text style={[styles.cardTitle, customerStyles.flexTitle]}>
-                          {j.vehicle.label} · {j.serviceType}
-                        </Text>
-                        <StatusBadge status={j.status} label={c(`status.${j.status}`)} />
-                      </View>
-                      {['assigned', 'en_route', 'arrived', 'in_progress', 'completed'].includes(
-                        j.status,
-                      ) && <JobProgressStepper status={j.status} labels={stepLabels} />}
-                      {tab === 'history' && j.mechanic && (
-                        <Text style={styles.bodyText}>
-                          {c('history.mechanic_label')}: {j.mechanic.displayName}
-                        </Text>
-                      )}
-                      {timestamp && (
-                        <Text style={styles.mutedText}>
-                          {c('history.date_label')}: {timestamp}
-                        </Text>
-                      )}
-                      <Button
-                        title={c('customer.view_details')}
-                        variant={detail === j.id ? 'secondary' : 'primary'}
-                        size="sm"
-                        onPress={() => setDetail(detail === j.id ? null : j.id)}
-                      />
-                      {detail === j.id && (
-                        <View style={customerStyles.detailsSection}>
-                          <Text style={styles.bodyText}>{j.description}</Text>
-                          <View style={customerStyles.metaRow}>
-                            <Text style={customerStyles.metaChip}>
-                              {j.latitude}, {j.longitude}
-                            </Text>
-                            {j.vehicle.registrationNumber && (
-                              <Text style={customerStyles.metaChip}>
-                                {j.vehicle.registrationNumber}
-                              </Text>
-                            )}
-                          </View>
-                          {j.mechanic && (
-                            <View style={customerStyles.mechanicRow}>
-                              <View style={customerStyles.mechanicAvatar}>
-                                <Text style={customerStyles.mechanicAvatarText}>M</Text>
-                              </View>
-                              <Text style={styles.cardTitle}>{j.mechanic.displayName}</Text>
-                            </View>
-                          )}
-                          <CustomerActiveJobMap job={j} />
-                          {j.mechanic && (
-                            <JobConversation
-                              key={j.id}
-                              job={j}
-                              api={api}
-                              userId={userId}
-                              autoOpen={autoOpenChatJobId === j.id}
-                            />
-                          )}
-                          {j.priced && <JobPricing job={j} api={api} role="customer" />}
-                          {(j.status === 'completed' || j.status === 'paid') && (
-                            <JobReview jobId={j.id} api={api} />
-                          )}
-                          {(j.status === 'open' || j.status === 'completed') && (
-                            <Button
-                              disabled={busy}
-                              variant={j.status === 'open' ? 'dangerOutline' : 'accent'}
-                              title={
-                                j.status === 'open'
-                                  ? c('customer.cancel_request')
-                                  : c('customer.confirm_cash_paid')
-                              }
-                              onPress={() =>
-                                setConfirm({
-                                  id: j.id,
-                                  action: j.status === 'open' ? 'cancel' : 'confirm-cash-payment',
-                                })
-                              }
-                            />
-                          )}
-                        </View>
-                      )}
-                    </Card>
-                  );
-                })}
-              </>
-            );
-          })()}
-          <ConfirmModal
-            visible={Boolean(confirm)}
-            title={c('customer.confirm_this_action')}
-            detail={
-              confirm
-                ? c(
-                    confirm.action === 'cancel'
-                      ? 'customer.cancel_request'
-                      : 'customer.confirm_cash_paid',
-                  )
-                : undefined
-            }
-            confirmLabel={c('customer.confirm')}
-            cancelLabel={c('customer.go_back')}
-            confirmVariant={confirm?.action === 'cancel' ? 'danger' : 'accent'}
-            disabled={busy}
-            onConfirm={() => {
-              if (!confirm) return;
-              const pending = confirm;
-              void run(async () => {
-                await api(
-                  '/service-requests/' + encodeURIComponent(pending.id) + '/' + pending.action,
-                  {},
-                );
-                setConfirm(null);
-                await refresh();
-              });
-            }}
-            onCancel={() => setConfirm(null)}
-          />
-        </>
-      )}
-    </>
+            setConfirm(null);
+            await refresh();
+            if (changed) setConflict('request');
+          });
+        }}
+        onCancel={() => setConfirm(null)}
+      />
+    </Screen>
   );
 }
 
 const customerStyles = StyleSheet.create({
-  loadingPill: {
-    alignSelf: 'flex-start',
-    backgroundColor: palette.accentSoft,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+  hero: {
+    backgroundColor: palette.ink,
+    borderRadius: 18,
+    padding: 18,
+    gap: 6,
   },
-  loadingText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: palette.primary,
-  },
-  sosCard: {
-    backgroundColor: palette.dangerSoft,
-    borderColor: palette.dangerBorder,
-    padding: 14,
-    gap: 10,
-  },
-  sosTitle: {
-    fontSize: 15,
+  heroTitle: {
+    fontSize: 24,
+    lineHeight: 31,
     fontWeight: '800',
-    color: palette.dangerText,
+    color: '#FFFFFF',
+  },
+  heroSubtitle: {
+    fontSize: 14,
+    lineHeight: 20,
+    color: '#CFE3DA',
+  },
+  issueGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 10,
+  },
+  issue: {
+    flexGrow: 1,
+    flexBasis: '30%',
+    minHeight: 84,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    padding: 8,
+    borderRadius: 12,
+    backgroundColor: palette.surface,
+  },
+  issueText: {
+    fontSize: 13,
+    lineHeight: 17,
+    fontWeight: '600',
+    color: palette.text,
+    textAlign: 'center',
+  },
+  groupTitle: {
+    fontSize: 15,
+    fontWeight: '700',
+    color: palette.textSecondary,
+    marginTop: 4,
+  },
+  cardActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  cardAction: {
+    flexGrow: 1,
+  },
+  vehicleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  roundIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: palette.accentSoft,
+  },
+  ratingRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
   },
   distanceBadge: {
     backgroundColor: palette.accentSoft,
@@ -925,19 +1017,6 @@ const customerStyles = StyleSheet.create({
     fontWeight: '600',
     color: palette.textSecondary,
   },
-  savedVehiclePill: {
-    backgroundColor: palette.accentSoft,
-    borderWidth: 1,
-    borderColor: palette.accentBorder,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-  },
-  savedVehicleText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: palette.primary,
-  },
   coordPill: {
     backgroundColor: palette.accentSoft,
     borderRadius: 10,
@@ -948,16 +1027,6 @@ const customerStyles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     color: palette.primary,
-  },
-  summaryHero: {
-    backgroundColor: palette.primary,
-    borderColor: palette.primary,
-    paddingVertical: 14,
-  },
-  summaryHeroText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
   },
   flexTitle: {
     flex: 1,
@@ -994,34 +1063,6 @@ const customerStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: palette.border,
   },
-  mechanicAvatar: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: palette.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  mechanicAvatarText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  heroCard: {
-    backgroundColor: '#0B251E',
-    borderColor: '#164E3E',
-    gap: 10,
-  },
-  heroTitle: {
-    fontSize: 19,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  heroSubtitle: {
-    fontSize: 13,
-    color: '#A7F3D0',
-    lineHeight: 19,
-  },
   messageBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1039,11 +1080,6 @@ const customerStyles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: palette.infoText,
-  },
-  messageBannerActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
   },
   missingBanner: {
     backgroundColor: palette.warningSoft,

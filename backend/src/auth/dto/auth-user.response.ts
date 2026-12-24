@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 import { UserRole } from '../../users/user-role.enum';
+import type { ProfileChange } from '../../users/users.service';
 
 export class AuthUserResponse {
   @ApiProperty()
@@ -26,4 +27,11 @@ export class AuthUserResponse {
 
   @ApiProperty({ enum: UserRole, enumName: 'UserRole' })
   role!: UserRole;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description: 'Name or phone change that is waiting for staff or was turned down',
+    example: { fullName: 'Rahim Uddin', phone: null, status: 'pending' },
+  })
+  profileChange?: ProfileChange | null;
 }

@@ -1,7 +1,24 @@
 import { redirect } from 'next/navigation';
+import type { Metadata } from 'next';
 import { AuthHashRouter } from './auth-hash-router';
+import { Landing } from './landing';
+import { siteDescription, siteTitle, siteUrl } from './site';
 
-export const dynamic = 'force-dynamic';
+export const metadata: Metadata = {
+  title: siteTitle,
+  description: siteDescription,
+  alternates: { canonical: '/' },
+  robots: { index: true, follow: true },
+  openGraph: {
+    type: 'website',
+    url: siteUrl,
+    siteName: 'Mistri',
+    locale: 'en_BD',
+    title: siteTitle,
+    description: siteDescription,
+  },
+  twitter: { card: 'summary_large_image', title: siteTitle, description: siteDescription },
+};
 
 const CONFIRM_TYPES = new Set(['signup', 'email', 'email_change', 'magiclink', 'invite']);
 
@@ -38,17 +55,8 @@ export default async function Home({ searchParams }: { searchParams: Params }) {
 
   return (
     <>
-      <header>
-        <div className="bar">
-          <a className="brand" href="/">
-            <img className="brand-logo" src="/logo.png" alt="" width={32} height={32} />
-            Mistri <span>Roadside Help</span>
-          </a>
-        </div>
-      </header>
-      <main>
-        <AuthHashRouter />
-      </main>
+      <AuthHashRouter />
+      <Landing />
     </>
   );
 }

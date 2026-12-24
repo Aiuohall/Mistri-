@@ -117,7 +117,7 @@ export class ServiceRequestsController {
   @Post(':requestId/cancel')
   @Roles(UserRole.CUSTOMER)
   @UseGuards(RolesGuard)
-  @ApiOperation({ summary: 'Cancel an open service request' })
+  @ApiOperation({ summary: 'Cancel a service request that is not completed yet' })
   @ApiConflictResponse({ description: 'The request can no longer be cancelled.' })
   @ApiOkResponse({ type: ServiceRequestResponse })
   cancel(

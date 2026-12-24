@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { AppState, Image, Linking, StyleSheet, Text, View } from 'react-native';
-import brandLogo from '../assets/icon.png';
-import { apiUrl, auth, authRedirectUrl, resetRedirectUrl } from './auth';
-import { ApiError, createApi, type UserProfileSummary } from './api';
+import { AppState, Linking, Text } from 'react-native';
+import { apiUrl, auth } from './auth';
+import { AuthScreens, type AuthNotice, type AuthView } from './auth-screens';
+import { ApiError, createApi, readProfileChange, type UserProfileSummary } from './api';
 import { Customer } from './customer';
 import { Mechanic } from './mechanic';
 import { Onboarding } from './onboarding';
@@ -17,7 +17,8 @@ import {
   watchPushToken,
 } from './push-installation';
 import { stopMechanicBackgroundLocation } from './mechanic-location';
-import { Button, Card, Field, Heading, Notice, palette, styles, useCopy } from './ui';
+import { TopBar } from './top-bar';
+import { Button, Card, Notice, Screen, styles, useBackAction, useCopy } from './ui';
 import type { TranslationKey } from './i18n/translations';
 
 function isEmailConfirmedUrl(url: string | null | undefined): boolean {
@@ -39,44 +40,49 @@ export function Account({
   const [userProfile, setUserProfile] = useState<UserProfileSummary | null>(null);
   const [verifiedUserId, setVerifiedUserId] = useState<string | null>(null);
   const [walletSandbox, setWalletSandbox] = useState(false);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [pendingConfirmEmail, setPendingConfirmEmail] = useState('');
-  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
-  const [busy, setBusy] = useState(false);
+  const [entry, setEntry] = useState<{
+    id: number;
+    view: AuthView;
+    notice: AuthNotice | null;
+    issue: TranslationKey | null;
+  }>({
+    id: 0,
+    view: initialEmailConfirmed ? 'signin' : 'welcome',
+    notice: initialEmailConfirmed ? 'confirmed' : null,
+    issue: null,
+  });
   const [error, setError] = useState(false);
-  const [authIssue, setAuthIssue] = useState<TranslationKey | null>(null);
-  const [sent, setSent] = useState(false);
-  const [resent, setResent] = useState(false);
-  const [resetSent, setResetSent] = useState(false);
-  const [emailConfirmed, setEmailConfirmed] = useState(initialEmailConfirmed);
   const [retry, setRetry] = useState(0);
   const [wakingServer, setWakingServer] = useState(false);
   const [pushEnabled, setPushEnabled] = useState(false);
   const [pushError, setPushError] = useState(false);
   const [pushBusy, setPushBusy] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [accountDeleted, setAccountDeleted] = useState(false);
+  const [avatar, setAvatar] = useState<string | null>(null);
 
-  function clearAuthInputs() {
-    setEmail('');
-    setPassword('');
-    setConfirmPassword('');
+  /** A new id remounts the signed-out screens, which empties every text box. */
+  function showAuth(
+    view: AuthView,
+    {
+      notice = null,
+      issue = null,
+    }: { notice?: AuthNotice | null; issue?: TranslationKey | null } = {},
+  ) {
+    setEntry((previous) => ({ id: previous.id + 1, view, notice, issue }));
   }
 
-  function applyEmailConfirmedRedirect() {
-    setAuthMode('signin');
-    clearAuthInputs();
-    setPendingConfirmEmail('');
+  function leaveAccount() {
+    setSession(null);
+    setUserProfile(null);
+    setVerifiedUserId(null);
+    setAvatar(null);
+    setProfileOpen(false);
     setError(false);
-    setAuthIssue(null);
-    setSent(false);
-    setResent(false);
-    setResetSent(false);
-    setAccountDeleted(false);
-    setEmailConfirmed(true);
+    void stopMechanicBackgroundLocation();
   }
+
+  useBackAction(session && profileOpen ? () => setProfileOpen(false) : null);
+
   const api = useMemo(
     () =>
       createApi(apiUrl, async () => {
@@ -118,10 +124,6 @@ export function Account({
     const { data } = auth.auth.onAuthStateChange((_event, next) => {
       setSession(next);
       setRestoring(false);
-      if (!next) {
-        clearAuthInputs();
-        setAuthMode('signin');
-      }
     });
     if (AppState.currentState === 'active') auth.auth.startAutoRefresh();
     const listener = AppState.addEventListener('change', (state) => {
@@ -136,17 +138,19 @@ export function Account({
     };
   }, []);
   useEffect(() => {
-    if (initialEmailConfirmed) {
-      applyEmailConfirmedRedirect();
-    }
+    if (initialEmailConfirmed) showAuth('signin', { notice: 'confirmed' });
   }, [initialEmailConfirmed]);
+  useEffect(() => {
+    // However this session ends, the next thing to show is an empty sign-in page.
+    if (session) showAuth('signin');
+  }, [session?.user.id]);
   useEffect(() => {
     let active = true;
     if (typeof Linking.getInitialURL === 'function') {
       void Linking.getInitialURL()
         .then((url) => {
           if (active && isEmailConfirmedUrl(url)) {
-            applyEmailConfirmedRedirect();
+            showAuth('signin', { notice: 'confirmed' });
           }
         })
         .catch(() => undefined);
@@ -155,7 +159,7 @@ export function Account({
       typeof Linking.addEventListener === 'function'
         ? Linking.addEventListener('url', ({ url }) => {
             if (active && isEmailConfirmedUrl(url)) {
-              applyEmailConfirmedRedirect();
+              showAuth('signin', { notice: 'confirmed' });
             }
           })
         : null;
@@ -194,6 +198,7 @@ export function Account({
                 role: nextRole,
                 onboardingCompleted: record?.onboardingCompleted !== false,
                 walletSandbox: record?.walletSandbox === true,
+                profileChange: readProfileChange(record),
               };
               setUserProfile(summary);
               setWalletSandbox(summary.walletSandbox);
@@ -209,15 +214,8 @@ export function Account({
           if (active) {
             setWakingServer(false);
             if (error instanceof ApiError && error.status === 401) {
-              setSession(null);
-              clearAuthInputs();
-              setAuthMode('signin');
-              setUserProfile(null);
-              setVerifiedUserId(null);
-              setProfileOpen(false);
-              setError(false);
-              setAuthIssue('account.auth_account_deleted');
-              void stopMechanicBackgroundLocation();
+              leaveAccount();
+              showAuth('signin', { issue: 'account.auth_account_deleted' });
               void auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
             } else setRole('error');
           }
@@ -238,15 +236,8 @@ export function Account({
       if (state !== 'active') return;
       void api('/auth/me').catch((failure) => {
         if (active && failure instanceof ApiError && failure.status === 401) {
-          setSession(null);
-          clearAuthInputs();
-          setAuthMode('signin');
-          setUserProfile(null);
-          setVerifiedUserId(null);
-          setProfileOpen(false);
-          setError(false);
-          setAuthIssue('account.auth_account_deleted');
-          void stopMechanicBackgroundLocation();
+          leaveAccount();
+          showAuth('signin', { issue: 'account.auth_account_deleted' });
           void auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
         }
       });
@@ -254,6 +245,20 @@ export function Account({
     return () => {
       active = false;
       sub.remove();
+    };
+  }, [api, session?.user.id, verifiedUserId]);
+  useEffect(() => {
+    if (!verifiedUserId || verifiedUserId !== session?.user.id) return;
+    let active = true;
+    // The picture is decoration: without it the profile shows an initial.
+    api('/auth/me/avatar')
+      .then((result) => {
+        const image = (result as { image?: unknown } | null)?.image;
+        if (active) setAvatar(typeof image === 'string' ? image : null);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
     };
   }, [api, session?.user.id, verifiedUserId]);
   useEffect(() => {
@@ -298,542 +303,140 @@ export function Account({
     }
   }
   async function signOut() {
-    setSession(null);
-    clearAuthInputs();
-    setPendingConfirmEmail('');
-    setAuthMode('signin');
-    setUserProfile(null);
-    setVerifiedUserId(null);
-    setProfileOpen(false);
-    setSent(false);
-    setResent(false);
-    setResetSent(false);
-    setEmailConfirmed(false);
-    setAccountDeleted(false);
-    void stopMechanicBackgroundLocation();
+    leaveAccount();
+    showAuth('signin');
     try {
       if (session) await disablePush(api, session.user.id).catch(() => undefined);
       const result = await auth?.auth.signOut({ scope: 'local' });
-      if (result?.error) setError(true);
+      if (result?.error) showAuth('signin', { issue: 'account.please_try_again' });
     } catch {
-      setError(true);
+      showAuth('signin', { issue: 'account.please_try_again' });
     }
   }
   async function handleAccountDeleted() {
-    setSession(null);
-    clearAuthInputs();
-    setPendingConfirmEmail('');
-    setAuthMode('signin');
-    setUserProfile(null);
-    setVerifiedUserId(null);
-    setProfileOpen(false);
-    setError(false);
-    setAuthIssue(null);
-    setEmailConfirmed(false);
-    setAccountDeleted(true);
-    void stopMechanicBackgroundLocation();
+    leaveAccount();
+    showAuth('signin', { notice: 'account_deleted' });
     await auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
   }
-  function switchAuthMode(next: 'signin' | 'signup') {
-    setAuthMode(next);
-    clearAuthInputs();
-    setPendingConfirmEmail('');
-    setError(false);
-    setAuthIssue(null);
-    setSent(false);
-    setResent(false);
-    setResetSent(false);
-    setEmailConfirmed(false);
-    setAccountDeleted(false);
-  }
-  function handleEmailChange(value: string) {
-    setEmail(value);
-    if (error) setError(false);
-    if (authIssue) setAuthIssue(null);
-    if (accountDeleted) setAccountDeleted(false);
-    if (emailConfirmed) setEmailConfirmed(false);
-  }
-  function handlePasswordChange(value: string) {
-    setPassword(value);
-    if (error) setError(false);
-    if (authIssue) setAuthIssue(null);
-  }
-  function handleConfirmPasswordChange(value: string) {
-    setConfirmPassword(value);
-    if (error) setError(false);
-    if (authIssue) setAuthIssue(null);
-  }
-  function submitAuth() {
-    if (busy) return;
-    const trimmed = email.trim();
-    const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    setError(false);
-    setAuthIssue(null);
-    setSent(false);
-    setResetSent(false);
-
-    if (authMode === 'signin') {
-      if (!trimmed || !password) {
-        setAuthIssue('account.auth_enter_email_password');
-        return;
-      }
-      if (!emailPattern.test(trimmed)) {
-        setAuthIssue('account.auth_invalid_email');
-        return;
-      }
-      void signIn(false);
-      return;
-    }
-
-    if (!emailPattern.test(trimmed)) {
-      setAuthIssue('account.auth_invalid_email');
-      return;
-    }
-    if (password.length < 8) {
-      setAuthIssue('account.auth_password_too_short');
-      return;
-    }
-    if (password !== confirmPassword) {
-      setAuthIssue('account.auth_passwords_mismatch');
-      return;
-    }
-    void signIn(true);
-  }
-  async function signIn(register: boolean) {
-    if (!auth || busy) return;
-    const trimmed = email.trim();
-    setBusy(true);
-    setError(false);
-    setAuthIssue(null);
-    setSent(false);
-    setResent(false);
-    setResetSent(false);
-    setEmailConfirmed(false);
-    setAccountDeleted(false);
-    try {
-      const result = register
-        ? await auth.auth.signUp({
-            email: trimmed,
-            password,
-            options: { emailRedirectTo: authRedirectUrl },
-          })
-        : await auth.auth.signInWithPassword({ email: trimmed, password });
-      if (result.error) throw result.error;
-      if (result.data.session) setSession(result.data.session);
-      clearAuthInputs();
-      if (register && !result.data.session) {
-        setPendingConfirmEmail(trimmed);
-        setAuthMode('signin');
-        setSent(true);
-      } else {
-        setPendingConfirmEmail('');
-        setSent(false);
-      }
-    } catch (failure) {
-      const detail = failure as { code?: string; name?: string; message?: string };
-      setPassword('');
-      setConfirmPassword('');
-      if (detail.code === 'email_not_confirmed') {
-        setPendingConfirmEmail(trimmed);
-        setEmail('');
-        setAuthIssue('account.auth_email_not_confirmed');
-      } else if (detail.code === 'invalid_credentials') {
-        setAuthIssue('account.auth_invalid_credentials');
-      } else if (
-        detail.name === 'AuthRetryableFetchError' ||
-        /fetch|network|timeout/i.test(detail.message ?? '')
-      ) {
-        setAuthIssue('account.auth_connection_error');
-      } else if (detail.code === 'weak_password') {
-        setAuthIssue('account.auth_weak_password');
-      } else {
-        setAuthIssue('account.auth_unknown_error');
-      }
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function resendConfirmation() {
-    const trimmed = (email.trim() || pendingConfirmEmail.trim()).trim();
-    if (!auth || busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return;
-    if (typeof auth.auth.resend !== 'function') return;
-    setBusy(true);
-    setError(false);
-    setAuthIssue(null);
-    setResent(false);
-    try {
-      const result = await auth.auth.resend({
-        type: 'signup',
-        email: trimmed,
-        options: { emailRedirectTo: authRedirectUrl },
-      });
-      if (result.error) {
-        setAuthIssue('account.auth_connection_error');
-        return;
-      }
-      clearAuthInputs();
-      setResent(true);
-    } catch {
-      setAuthIssue('account.auth_connection_error');
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function resetPassword() {
-    const trimmed = email.trim();
-    if (!auth || busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) return;
-    setBusy(true);
-    setError(false);
-    setAuthIssue(null);
-    setSent(false);
-    setResent(false);
-    setResetSent(false);
-    setEmailConfirmed(false);
-    setAccountDeleted(false);
-    try {
-      const result = await auth.auth.resetPasswordForEmail(trimmed, {
-        redirectTo: resetRedirectUrl,
-      });
-      if (result.error) {
-        const detail = result.error as { name?: string; message?: string };
-        if (
-          detail.name === 'AuthRetryableFetchError' ||
-          /fetch|network|timeout/i.test(detail.message ?? '')
-        ) {
-          setAuthIssue('account.auth_connection_error');
-          return;
-        }
-      }
-      clearAuthInputs();
-      setResetSent(true);
-    } catch {
-      setAuthIssue('account.auth_connection_error');
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (!auth) return <Notice>{c('account.signin_is_not_available_yet_please_try')}</Notice>;
+  if (!auth)
+    return (
+      <Screen header={<TopBar />}>
+        <Notice>{c('account.signin_is_not_available_yet_please_try')}</Notice>
+      </Screen>
+    );
   if (restoring)
     return (
-      <Card>
+      <Screen header={<TopBar />}>
         <Text style={styles.mutedText}>{c('account.restoring_session')}</Text>
-      </Card>
+      </Screen>
     );
   if (!session)
     return (
-      <Card style={accountStyles.authCard}>
-        <View style={accountStyles.authIntro}>
-          <View style={accountStyles.authLogoWrap}>
-            <Image
-              source={brandLogo}
-              accessibilityIgnoresInvertColors
-              style={accountStyles.authLogoImage}
-            />
-          </View>
-          <Heading>
-            {c(authMode === 'signup' ? 'account.create_account' : 'account.welcome')}
-          </Heading>
-          <Text style={styles.subtitle}>
-            {c(authMode === 'signup' ? 'account.signup_subtitle' : 'home.tagline')}
-          </Text>
-        </View>
-        <Field
-          key={`${authMode}-email`}
-          label={c('account.email')}
-          value={email}
-          onChangeText={handleEmailChange}
-          keyboardType="email-address"
-          autoCapitalize="none"
-          autoComplete="email"
-        />
-        <Field
-          key={`${authMode}-password`}
-          label={c('account.password')}
-          value={password}
-          onChangeText={handlePasswordChange}
-          secureTextEntry
-          autoCapitalize="none"
-          autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'}
-        />
-        {authMode === 'signup' && (
-          <Field
-            key="signup-confirm-password"
-            label={c('account.confirm_password')}
-            value={confirmPassword}
-            onChangeText={handleConfirmPasswordChange}
-            secureTextEntry
-            autoCapitalize="none"
-            autoComplete="new-password"
-          />
-        )}
-        {(error || authIssue) && (
-          <Notice>
-            {c(authIssue ?? 'account.signin_failed_check_your_details_and_connection')}
-          </Notice>
-        )}
-        {emailConfirmed && (
-          <View style={accountStyles.infoBanner}>
-            <Text style={accountStyles.infoBannerText}>
-              {c('account.email_confirmed_title')} {c('account.email_confirmed_body')}
-            </Text>
-          </View>
-        )}
-        {accountDeleted && (
-          <View style={accountStyles.infoBanner}>
-            <Text style={accountStyles.infoBannerText}>{c('account.account_deleted_notice')}</Text>
-          </View>
-        )}
-        {(sent || authIssue === 'account.auth_email_not_confirmed') && (
-          <View style={accountStyles.infoBanner}>
-            {sent && (
-              <Text style={accountStyles.infoBannerText}>
-                {c('account.check_your_email_to_confirm_your_account')}
-              </Text>
-            )}
-            {resent && (
-              <Text style={accountStyles.infoBannerText}>{c('account.confirmation_resent')}</Text>
-            )}
-            {/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
-              (email.trim() || pendingConfirmEmail.trim()).trim(),
-            ) && (
-              <Button
-                title={c('account.resend_confirmation')}
-                variant="secondary"
-                size="sm"
-                disabled={busy}
-                onPress={() => void resendConfirmation()}
-              />
-            )}
-          </View>
-        )}
-        {resetSent && (
-          <View style={accountStyles.infoBanner}>
-            <Text style={accountStyles.infoBannerText}>{c('account.reset_email_sent')}</Text>
-          </View>
-        )}
-        <View style={accountStyles.authActions}>
-          {authMode === 'signin' ? (
-            <>
-              <Button
-                title={c('account.sign_in')}
-                variant="primary"
-                disabled={busy}
-                onPress={submitAuth}
-              />
-              <Button
-                title={c('account.create_account')}
-                variant="secondary"
-                disabled={busy}
-                onPress={() => switchAuthMode('signup')}
-              />
-              <Button
-                title={c('account.forgot_password')}
-                variant="ghost"
-                disabled={busy || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())}
-                onPress={() => void resetPassword()}
-              />
-            </>
-          ) : (
-            <>
-              <Button
-                title={c('account.create_account')}
-                variant="primary"
-                disabled={busy}
-                onPress={submitAuth}
-              />
-              <Button
-                title={c('account.back_to_sign_in')}
-                variant="secondary"
-                disabled={busy}
-                onPress={() => switchAuthMode('signin')}
-              />
-            </>
-          )}
-        </View>
-      </Card>
+      <AuthScreens
+        key={entry.id}
+        initialView={entry.view}
+        initialNotice={entry.notice}
+        initialIssue={
+          entry.issue ?? (error ? 'account.signin_failed_check_your_details_and_connection' : null)
+        }
+        onSession={setSession}
+      />
     );
-  return (
-    <>
-      <View style={accountStyles.sessionStrip}>
-        <View style={accountStyles.roleBadge}>
-          <View style={accountStyles.roleDot} />
-          <Text style={accountStyles.roleBadgeText} numberOfLines={1}>
-            {userProfile?.fullName
-              ? `${userProfile.fullName} · ${role === 'mechanic' ? c('ui.mechanic_mode') : c('ui.customer_mode')}`
-              : role === 'mechanic'
-                ? c('ui.mechanic_mode')
-                : c('ui.customer_mode')}
-          </Text>
-        </View>
-        <View style={accountStyles.sessionActions}>
-          {verifiedUserId === session.user.id &&
-            (role === 'customer' || role === 'mechanic') &&
-            userProfile && (
-              <Button
-                title={c(profileOpen ? 'profile.back' : 'profile.button')}
-                variant={profileOpen ? 'primary' : 'secondary'}
-                size="sm"
-                disabled={pushBusy}
-                onPress={() => setProfileOpen((open) => !open)}
-              />
-            )}
-          {verifiedUserId === session.user.id &&
-            (role === 'customer' || role === 'mechanic') &&
-            supportsPush && (
-              <Button
-                title={c(pushEnabled ? 'engagement.disable_push' : 'engagement.enable_push')}
-                variant={pushEnabled ? 'secondary' : 'accent'}
-                size="sm"
-                disabled={pushBusy}
-                onPress={() => void togglePush(session.user.id)}
-              />
-            )}
-          <Button
-            title={c('account.sign_out')}
-            variant="secondary"
-            size="sm"
-            disabled={pushBusy}
-            onPress={() => void signOut()}
+
+  const verified = verifiedUserId === session.user.id;
+  if (!verified || !userProfile || (role !== 'customer' && role !== 'mechanic'))
+    return (
+      <Screen header={<TopBar />}>
+        {role === 'loading' && (
+          <Card>
+            <Text style={styles.bodyText}>{c('account.checking_account')}</Text>
+            {wakingServer && <Text style={styles.mutedText}>{c('account.waking_server')}</Text>}
+          </Card>
+        )}
+        {role === 'denied' && (
+          <Notice>{c('account.this_app_currently_supports_customer_accounts')}</Notice>
+        )}
+        {role === 'error' && (
+          <Card>
+            <Notice>{c('account.unable_to_load_your_account')}</Notice>
+            <Button title={c('account.try_again')} onPress={() => setRetry((value) => value + 1)} />
+          </Card>
+        )}
+        {verified && role === 'onboarding' && (
+          <Onboarding
+            api={api}
+            email={session.user.email}
+            onComplete={(completed) => {
+              setUserProfile(completed);
+              setWalletSandbox(completed.walletSandbox);
+              setRole(completed.role);
+            }}
           />
-        </View>
-      </View>
-      {error && <Notice>{c('account.please_try_again')}</Notice>}
-      {pushError && <Notice>{c('engagement.push_unavailable')}</Notice>}
-      {role === 'loading' && (
-        <Card>
-          <Text style={styles.mutedText}>{c('account.checking_account')}</Text>
-          {wakingServer && <Text style={styles.mutedText}>{c('account.waking_server')}</Text>}
-        </Card>
-      )}
-      {role === 'denied' && (
-        <Notice>{c('account.this_app_currently_supports_customer_accounts')}</Notice>
-      )}
-      {role === 'error' && (
-        <Card>
-          <Notice>{c('account.unable_to_load_your_account')}</Notice>
-          <Button title={c('account.try_again')} onPress={() => setRetry((value) => value + 1)} />
-        </Card>
-      )}
-      {verifiedUserId === session.user.id && role === 'onboarding' && (
-        <Onboarding
+        )}
+        <Button
+          title={c('account.sign_out')}
+          variant="ghost"
+          icon="log-out-outline"
+          onPress={() => void signOut()}
+        />
+      </Screen>
+    );
+
+  if (profileOpen)
+    return (
+      <AccountProfile
+        api={api}
+        profile={userProfile}
+        avatar={avatar}
+        push={
+          supportsPush
+            ? {
+                enabled: pushEnabled,
+                busy: pushBusy,
+                failed: pushError,
+                onToggle: () => void togglePush(session.user.id),
+              }
+            : undefined
+        }
+        onAvatar={setAvatar}
+        onUpdated={setUserProfile}
+        onSignOut={() => void signOut()}
+        onDeleted={() => void handleAccountDeleted()}
+        onClose={() => setProfileOpen(false)}
+      />
+    );
+
+  const header = (
+    <TopBar
+      subtitle={
+        (userProfile.fullName ? userProfile.fullName + ' · ' : '') +
+        c(role === 'mechanic' ? 'ui.mechanic_mode' : 'ui.customer_mode')
+      }
+      profile={{
+        image: avatar,
+        name: userProfile.fullName,
+        onPress: () => setProfileOpen(true),
+      }}
+    />
+  );
+  return (
+    <JobUpdates key={session.user.id} token={session.access_token}>
+      {role === 'customer' ? (
+        <Customer
+          header={header}
+          userId={session.user.id}
           api={api}
-          email={session.user.email}
-          onComplete={(completed) => {
-            setUserProfile(completed);
-            setWalletSandbox(completed.walletSandbox);
-            setRole(completed.role);
-          }}
+          expired={() => void signOut()}
+        />
+      ) : (
+        <Mechanic
+          header={header}
+          userId={session.user.id}
+          api={api}
+          expired={() => void signOut()}
+          walletSandbox={walletSandbox}
         />
       )}
-      {verifiedUserId === session.user.id &&
-        (role === 'customer' || role === 'mechanic') &&
-        (profileOpen && userProfile ? (
-          <AccountProfile
-            api={api}
-            profile={userProfile}
-            onUpdated={(updated) => setUserProfile(updated)}
-            onDeleted={() => void handleAccountDeleted()}
-            onClose={() => setProfileOpen(false)}
-          />
-        ) : (
-          <JobUpdates key={session.user.id} token={session.access_token}>
-            {role === 'customer' ? (
-              <Customer userId={session.user.id} api={api} expired={() => void signOut()} />
-            ) : (
-              <Mechanic
-                userId={session.user.id}
-                api={api}
-                expired={() => void signOut()}
-                walletSandbox={walletSandbox}
-              />
-            )}
-          </JobUpdates>
-        ))}
-    </>
+    </JobUpdates>
   );
 }
-
-const accountStyles = StyleSheet.create({
-  authCard: {
-    padding: 20,
-    gap: 14,
-  },
-  authIntro: {
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 4,
-  },
-  authLogoWrap: {
-    width: 64,
-    height: 64,
-    borderRadius: 18,
-    backgroundColor: '#0B251E',
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 4,
-  },
-  authLogoImage: {
-    width: 64,
-    height: 64,
-  },
-  authActions: {
-    gap: 10,
-    marginTop: 4,
-  },
-  infoBanner: {
-    backgroundColor: palette.accentSoft,
-    borderWidth: 1,
-    borderColor: palette.accentBorder,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 8,
-  },
-  infoBannerText: {
-    color: palette.primary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  sessionStrip: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    backgroundColor: palette.surface,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: palette.border,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  roleBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: palette.accentSoft,
-    borderWidth: 1,
-    borderColor: palette.accentBorder,
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  roleDot: {
-    width: 7,
-    height: 7,
-    borderRadius: 4,
-    backgroundColor: palette.accent,
-  },
-  roleBadgeText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: palette.primary,
-  },
-  sessionActions: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    gap: 8,
-  },
-});

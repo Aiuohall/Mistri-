@@ -105,6 +105,7 @@ const connection = process.env.MISTRI_PHASE9_TEST_DATABASE_URL;
         'mechanics',
         'reports',
         'disputes',
+        'profiles',
         'transfers',
         'audit?scope=support',
       ]) {
@@ -140,6 +141,73 @@ const connection = process.env.MISTRI_PHASE9_TEST_DATABASE_URL;
     expect(
       audit.items.filter((entry: { subject_id: string }) => entry.subject_id === transfer.id),
     ).toEqual([expect.objectContaining({ action: 'approved', actor_id: finance })]);
+  });
+  it('keeps a name or phone change waiting until staff decide on it', async () => {
+    const users = new UsersService(db.getRepository(User));
+    const identity = { id: customer };
+    await users.updateProfile(identity, {
+      fullName: 'Rahim',
+      phone: '+8801711111111',
+      cityArea: 'Dhaka',
+    });
+    expect(await users.latestProfileChange(customer)).toBeNull();
+
+    const unchanged = await users.updateProfile(identity, {
+      fullName: 'Karim',
+      cityArea: 'Uttara',
+    });
+    expect(unchanged).toMatchObject({ fullName: 'Rahim', cityArea: 'Uttara' });
+    const queued = await (await request(staff, 'profiles')).json();
+    const first = queued.items.find((i: { user_id: string }) => i.user_id === customer);
+    expect(first.detail).toContain('Requested name: Karim');
+
+    // A second edit replaces the first and keeps the part that was not edited.
+    await users.updateProfile(identity, { phone: '+8801722222222' });
+    expect((await request(staff, 'decisions/' + first.id, cmd('approve-profile'))).status).toBe(
+      409,
+    );
+    expect(await users.latestProfileChange(customer)).toEqual({
+      fullName: 'Karim',
+      phone: '+8801722222222',
+      status: 'pending',
+    });
+    const [pending] = await db.query(
+      "SELECT id FROM profile_change_requests WHERE user_id=$1 AND status='pending'",
+      [customer],
+    );
+    const path = 'decisions/' + pending.id;
+    expect((await request(finance, path, cmd('approve-profile'))).status).toBe(403);
+    const results = await Promise.all(
+      ['approve-profile', 'approve-profile'].map((action) => request(staff, path, cmd(action))),
+    );
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(await users.findById(customer)).toMatchObject({
+      fullName: 'Karim',
+      phone: '+8801722222222',
+    });
+    expect(await users.latestProfileChange(customer)).toBeNull();
+
+    await users.updateProfile(identity, { fullName: 'Someone else' });
+    const [refused] = await db.query(
+      "SELECT id FROM profile_change_requests WHERE user_id=$1 AND status='pending'",
+      [customer],
+    );
+    expect((await request(staff, 'decisions/' + refused.id, cmd('reject-profile'))).status).toBe(
+      201,
+    );
+    expect((await users.findById(customer))?.fullName).toBe('Karim');
+    expect(await users.latestProfileChange(customer)).toMatchObject({ status: 'rejected' });
+  });
+  it('stores a small JPEG profile picture and refuses anything else', async () => {
+    const users = new UsersService(db.getRepository(User));
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64');
+    await expect(
+      users.setAvatar({ id: customer }, Buffer.from('<svg/>').toString('base64')),
+    ).rejects.toThrow('JPEG');
+    await users.setAvatar({ id: customer }, jpeg);
+    expect(await users.getAvatar(customer)).toBe('data:image/jpeg;base64,' + jpeg);
+    await users.removeAvatar(customer);
+    expect(await users.getAvatar(customer)).toBeNull();
   });
   it('verifies once and enforces suspension despite retries or stale decisions', async () => {
     const path = 'decisions/' + mechanic,

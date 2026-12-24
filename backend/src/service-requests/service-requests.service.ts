@@ -28,6 +28,15 @@ import { ServiceRequestStatus } from './service-request-status.enum';
 
 const REQUESTS_PAGE_SIZE = 50;
 
+/** A vehicle can have one of these at a time, and its customer may still cancel it. */
+const UNFINISHED_STATUSES = [
+  ServiceRequestStatus.OPEN,
+  ServiceRequestStatus.ASSIGNED,
+  ServiceRequestStatus.EN_ROUTE,
+  ServiceRequestStatus.ARRIVED,
+  ServiceRequestStatus.IN_PROGRESS,
+];
+
 interface ServiceRequestRow {
   commission_bps: number | null;
   id: string;
@@ -166,7 +175,19 @@ export class ServiceRequestsService {
       paidAt: null,
       cancelledAt: null,
     });
-    const savedRequest = await this.serviceRequestsRepository.save(request);
+    const savedRequest = await this.serviceRequestsRepository.manager.transaction(async (tx) => {
+      // Lock the vehicle so two simultaneous taps cannot both pass the check below.
+      await tx.query('SELECT "id" FROM "vehicles" WHERE "id" = $1 FOR UPDATE', [vehicle.id]);
+      const unfinished = await tx.query<UpdatedRequestRow[]>(
+        `SELECT "id" FROM "service_requests"
+         WHERE "vehicle_id" = $1 AND "status"::text = ANY($2) LIMIT 1`,
+        [vehicle.id, UNFINISHED_STATUSES],
+      );
+      if (unfinished[0]) {
+        throw new ConflictException('This vehicle already has a request in progress.');
+      }
+      return tx.save(ServiceRequest, request);
+    });
     void this.jobOutbox
       ?.notifyOnlineMechanicsOfNewCall(savedRequest.id, {
         serviceType: dto.serviceType,
@@ -323,10 +344,10 @@ export class ServiceRequestsService {
           "updated_at" = NOW()
         WHERE "id" = $1
           AND "customer_id" = $2
-          AND "status" = 'open'
+          AND "status"::text = ANY($3)
         RETURNING "id") SELECT id FROM changed
       `,
-      [requestId, customerId],
+      [requestId, customerId, UNFINISHED_STATUSES],
     );
 
     if (!updated[0]) {

@@ -102,7 +102,26 @@ export type UserProfileSummary = {
   role: 'customer' | 'mechanic';
   onboardingCompleted: boolean;
   walletSandbox: boolean;
+  /** A name or phone change that staff have not approved. */
+  profileChange?: ProfileChange | null;
 };
+
+export type ProfileChange = {
+  fullName: string | null;
+  phone: string | null;
+  status: 'pending' | 'rejected';
+};
+
+export function readProfileChange(response: unknown): ProfileChange | null {
+  const change = (response as { profileChange?: Partial<ProfileChange> | null } | null)
+    ?.profileChange;
+  if (change?.status !== 'pending' && change?.status !== 'rejected') return null;
+  return {
+    fullName: typeof change.fullName === 'string' ? change.fullName : null,
+    phone: typeof change.phone === 'string' ? change.phone : null,
+    status: change.status,
+  };
+}
 
 export type NearbyMechanic = {
   userId: string;

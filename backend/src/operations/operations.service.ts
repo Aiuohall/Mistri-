@@ -10,6 +10,7 @@ import { checkStaff, staffScopes, type StaffScope } from './staff-access';
 
 export const mechanicStates = ['legacy', 'pending', 'verified', 'rejected', 'suspended'];
 export const caseStates = ['open', 'resolved', 'dismissed', 'hidden'];
+export const profileStates = ['pending', 'approved', 'rejected'];
 export const commands = [
   'verify',
   'reject',
@@ -19,6 +20,8 @@ export const commands = [
   'resolve',
   'dismiss',
   'hide',
+  'approve-profile',
+  'reject-profile',
 ] as const;
 type Command = (typeof commands)[number];
 export interface Decision {
@@ -43,6 +46,7 @@ export class OperationsService {
       let openReviews = 0;
       let openDisputes = 0;
       let pendingMechanics = 0;
+      let pendingProfiles = 0;
       if (scopes.includes('support')) {
         const [counts] = await tx.query<Array<{ open_reviews: number; open_disputes: number }>>(
           `SELECT
@@ -52,6 +56,10 @@ export class OperationsService {
         );
         openReviews = counts?.open_reviews ?? 0;
         openDisputes = counts?.open_disputes ?? 0;
+        const [profiles] = await tx.query<Array<{ pending: number }>>(
+          "SELECT count(*)::int AS pending FROM profile_change_requests WHERE status = 'pending'",
+        );
+        pendingProfiles = profiles?.pending ?? 0;
       }
       if (scopes.includes('verification')) {
         const [counts] = await tx.query<Array<{ pending_mechanics: number }>>(
@@ -59,18 +67,19 @@ export class OperationsService {
         );
         pendingMechanics = counts?.pending_mechanics ?? 0;
       }
-      return { openReviews, openDisputes, pendingMechanics };
+      return { openReviews, openDisputes, pendingMechanics, pendingProfiles };
     });
   }
 
   async queue(
     actor: string,
-    queue: 'mechanics' | 'disputes' | 'reports',
+    queue: 'mechanics' | 'disputes' | 'reports' | 'profiles',
     status: string,
     after?: string,
   ) {
     const mechanics = queue === 'mechanics';
-    if (!(mechanics ? mechanicStates : caseStates).includes(status))
+    const profiles = queue === 'profiles';
+    if (!(mechanics ? mechanicStates : profiles ? profileStates : caseStates).includes(status))
       throw new BadRequestException('Unknown status.');
     return this.db.transaction(async (tx) => {
       await checkStaff(tx, actor, mechanics ? 'verification' : 'support', queue);
@@ -89,6 +98,23 @@ export class OperationsService {
           (SELECT reason FROM operations_audit WHERE subject_id=m.user_id AND scope='verification' ORDER BY id DESC LIMIT 1) AS last_reason
           FROM mechanics m JOIN users u ON u.id=m.user_id
           WHERE m.verification=$1 AND ($2::uuid IS NULL OR m.user_id>$2) ORDER BY m.user_id LIMIT 26`,
+            [status, after ?? null],
+          ),
+        );
+      if (profiles)
+        return page(
+          await tx.query<{ id: string }[]>(
+            `SELECT p.id,coalesce(u.full_name,u.email,'Unnamed account') AS title,p.status,0 AS version,
+          p.user_id,
+          concat_ws(' · ',
+            initcap(u.role::text),
+            CASE WHEN p.full_name IS NOT NULL THEN concat('Requested name: ', p.full_name) END,
+            CASE WHEN p.phone IS NOT NULL THEN concat('Requested phone: ', p.phone) END,
+            CASE WHEN p.status='pending' AND p.phone IS NOT NULL THEN concat('Current phone: ', u.phone) END
+          ) AS detail,
+          (SELECT reason FROM operations_audit WHERE subject_id=p.id AND scope='support' ORDER BY id DESC LIMIT 1) AS last_reason
+          FROM profile_change_requests p JOIN users u ON u.id=p.user_id
+          WHERE p.status=$1 AND ($2::uuid IS NULL OR p.id>$2) ORDER BY p.id LIMIT 26`,
             [status, after ?? null],
           ),
         );
@@ -150,6 +176,8 @@ export class OperationsService {
         return { action: dto.action };
       }
       if (verification) await this.verify(tx, id, dto);
+      else if (dto.action === 'approve-profile' || dto.action === 'reject-profile')
+        await this.decideProfile(tx, id, dto.action === 'approve-profile');
       else if (dto.action === 'open-dispute' || dto.action === 'report-review') {
         const review = dto.action === 'report-review';
         const [job] = await tx.query(
@@ -199,6 +227,30 @@ export class OperationsService {
        location_updated_at=CASE WHEN $2='verified' THEN location_updated_at END,updated_at=now() WHERE user_id=$1`,
       [id, target],
     );
+  }
+
+  private async decideProfile(tx: EntityManager, id: string, approve: boolean) {
+    const [request] = await tx.query<{ user_id: string }[]>(
+      'SELECT user_id FROM profile_change_requests WHERE id=$1',
+      [id],
+    );
+    if (!request) throw new NotFoundException('Profile change not found.');
+    // Same lock order as a user editing their profile: account first, then request.
+    await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [request.user_id]);
+    const [decided] = await tx.query<{ full_name: string | null; phone: string | null }[]>(
+      `WITH decided AS (
+         UPDATE profile_change_requests SET status=$2,decided_at=now()
+         WHERE id=$1 AND status='pending' RETURNING full_name,phone
+       ) SELECT full_name,phone FROM decided`,
+      [id, approve ? 'approved' : 'rejected'],
+    );
+    if (!decided) throw new ConflictException('Refresh the profile queue.');
+    if (approve)
+      await tx.query(
+        `UPDATE users SET full_name=coalesce($2,full_name),phone=coalesce($3,phone),updated_at=now()
+         WHERE id=$1`,
+        [request.user_id, decided.full_name, decided.phone],
+      );
   }
 
   private async resolve(tx: EntityManager, id: string, action: Command) {

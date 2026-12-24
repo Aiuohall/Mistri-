@@ -276,7 +276,8 @@ export async function recordDecision(form: FormData) {
   const token = await sessionToken();
   if (!token) redirect('/ops?notice=expired');
   const view = String(form.get('view'));
-  if (!['jobs', 'mechanics', 'reports', 'disputes'].includes(view)) redirect('/ops?notice=invalid');
+  if (!['jobs', 'mechanics', 'reports', 'disputes', 'profiles'].includes(view))
+    redirect('/ops?notice=invalid');
   const id = encodeURIComponent(String(form.get('id')));
   const result = await apiRequest(token, '/operations/decisions/' + id, {
     action: form.get('action'),
