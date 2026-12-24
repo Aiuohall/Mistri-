@@ -344,10 +344,10 @@ export class ServiceRequestsService {
           "updated_at" = NOW()
         WHERE "id" = $1
           AND "customer_id" = $2
-          AND "status" = 'open'
+          AND "status"::text = ANY($3)
         RETURNING "id") SELECT id FROM changed
       `,
-      [requestId, customerId],
+      [requestId, customerId, UNFINISHED_STATUSES],
     );
 
     if (!updated[0]) {
