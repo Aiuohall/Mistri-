@@ -645,47 +645,47 @@ export function Mechanic({
                   {c('mechanic.verification_pending')}
                 </Text>
               )}
-              {['rejected', 'suspended'].includes(profile.verification ?? '') && (
-                <Text style={profile.isOnline ? mechStyles.onlineMutedText : styles.mutedText}>
-                  {c('mechanic.verification_blocked')}
-                </Text>
+              {profile.verification === 'rejected' && (
+                <Notice>{c('mechanic.verification_rejected')}</Notice>
               )}
-              <Button
-                title={profile.isOnline ? c('mechanic.go_offline') : c('mechanic.go_online')}
-                variant={profile.isOnline ? 'dangerOutline' : 'accent'}
-                disabled={
-                  busy ||
-                  (!!profile.verification && !['legacy', 'verified'].includes(profile.verification))
-                }
-                onPress={() =>
-                  void run(async () => {
-                    const nextOnline = !profile.isOnline;
-                    if (!nextOnline) {
-                      await stopMechanicBackgroundLocation();
-                      setBgRunning(false);
-                    }
-                    const updated = await api(
-                      '/mechanics/me/availability',
-                      { isOnline: nextOnline },
-                      'PATCH',
-                    );
-                    if (!isMechanicProfile(updated)) throw new Error('Invalid server response');
-                    setProfile(updated);
-                    if (nextOnline) {
-                      try {
-                        await publishCurrentMechanicLocation(api);
-                        setLocationNotice('updated');
-                      } catch (e) {
-                        if (e instanceof ApiError && e.status === 401) throw e;
-                        setLocationNotice('failed');
+              {profile.verification === 'suspended' && (
+                <Notice>{c('mechanic.verification_blocked')}</Notice>
+              )}
+              {isVerified && (
+                <Button
+                  title={profile.isOnline ? c('mechanic.go_offline') : c('mechanic.go_online')}
+                  variant={profile.isOnline ? 'dangerOutline' : 'accent'}
+                  disabled={busy}
+                  onPress={() =>
+                    void run(async () => {
+                      const nextOnline = !profile.isOnline;
+                      if (!nextOnline) {
+                        await stopMechanicBackgroundLocation();
+                        setBgRunning(false);
                       }
-                    } else {
-                      setAvailableJobs([]);
-                    }
-                    await loadAll();
-                  })
-                }
-              />
+                      const updated = await api(
+                        '/mechanics/me/availability',
+                        { isOnline: nextOnline },
+                        'PATCH',
+                      );
+                      if (!isMechanicProfile(updated)) throw new Error('Invalid server response');
+                      setProfile(updated);
+                      if (nextOnline) {
+                        try {
+                          await publishCurrentMechanicLocation(api);
+                          setLocationNotice('updated');
+                        } catch (e) {
+                          if (e instanceof ApiError && e.status === 401) throw e;
+                          setLocationNotice('failed');
+                        }
+                      } else {
+                        setAvailableJobs([]);
+                      }
+                      await loadAll();
+                    })
+                  }
+                />
+              )}
               {profile.isOnline && (
                 <>
                   <View style={mechStyles.actionPair}>
@@ -871,7 +871,11 @@ export function Mechanic({
               onChangeText={setServicesText}
             />
             <Button
-              title={c('mechanic.save_profile')}
+              title={c(
+                profile?.verification === 'rejected'
+                  ? 'mechanic.send_again'
+                  : 'mechanic.save_profile',
+              )}
               variant="primary"
               disabled={busy || !canSaveProfile}
               onPress={() =>
@@ -929,6 +933,20 @@ export function Mechanic({
               />
             </Card>
           )}
+          {profile?.verification === 'rejected' && (
+            <Card>
+              <Notice>{c('mechanic.verification_rejected')}</Notice>
+              <Button
+                title={c('mechanic.fix_details')}
+                variant="secondary"
+                size="sm"
+                onPress={() => setTab('profile')}
+              />
+            </Card>
+          )}
+          {profile?.verification === 'suspended' && (
+            <Notice>{c('mechanic.verification_blocked')}</Notice>
+          )}
           <SectionTitle
             title={c('mechanic.available_jobs')}
             right={
@@ -943,7 +961,7 @@ export function Mechanic({
             }
           />
           {!loading && !profile && <Notice>{c('mechanic.create_profile_first')}</Notice>}
-          {!loading && profile && !error && !profile.isOnline && (
+          {!loading && profile && isVerified && !error && !profile.isOnline && (
             <Card>
               <Text style={styles.mutedText}>{c('mechanic.go_online_to_browse')}</Text>
               {isVerified && (
