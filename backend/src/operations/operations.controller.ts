@@ -128,6 +128,11 @@ export class OperationsController {
   reports(@CurrentAuthUser() user: AuthenticatedIdentity, @Query() q: StaffQueueQuery) {
     return this.operations.queue(user.id, 'reports', q.status ?? 'open', q.after);
   }
+  @Get('profiles')
+  @Header('Cache-Control', 'private, no-store')
+  profiles(@CurrentAuthUser() user: AuthenticatedIdentity, @Query() q: StaffQueueQuery) {
+    return this.operations.queue(user.id, 'profiles', q.status ?? 'pending', q.after);
+  }
   @Get('audit')
   audit(@CurrentAuthUser() user: AuthenticatedIdentity, @Query() q: AuditQuery) {
     return this.operations.audit(user.id, q.scope, q.before, q.ids?.split(','));

@@ -10,6 +10,7 @@ import { checkStaff, staffScopes, type StaffScope } from './staff-access';
 
 export const mechanicStates = ['legacy', 'pending', 'verified', 'rejected', 'suspended'];
 export const caseStates = ['open', 'resolved', 'dismissed', 'hidden'];
+export const profileStates = ['pending', 'approved', 'rejected'];
 export const commands = [
   'verify',
   'reject',
@@ -19,6 +20,8 @@ export const commands = [
   'resolve',
   'dismiss',
   'hide',
+  'approve-profile',
+  'reject-profile',
 ] as const;
 type Command = (typeof commands)[number];
 export interface Decision {
@@ -65,12 +68,13 @@ export class OperationsService {
 
   async queue(
     actor: string,
-    queue: 'mechanics' | 'disputes' | 'reports',
+    queue: 'mechanics' | 'disputes' | 'reports' | 'profiles',
     status: string,
     after?: string,
   ) {
     const mechanics = queue === 'mechanics';
-    if (!(mechanics ? mechanicStates : caseStates).includes(status))
+    const profiles = queue === 'profiles';
+    if (!(mechanics ? mechanicStates : profiles ? profileStates : caseStates).includes(status))
       throw new BadRequestException('Unknown status.');
     return this.db.transaction(async (tx) => {
       await checkStaff(tx, actor, mechanics ? 'verification' : 'support', queue);
@@ -97,6 +101,23 @@ export class OperationsService {
           `SELECT c.id,c.request_id,c.status,c.reason AS title,0 AS version,
           CASE WHEN c.kind='review' THEN concat(r.rating,'/5 · ',r.comment) END AS detail,
           (SELECT reason FROM operations_audit WHERE subject_id=c.id AND scope='support' ORDER BY id DESC LIMIT 1) AS last_reason
+      if (profiles)
+        return page(
+          await tx.query<{ id: string }[]>(
+            `SELECT p.id,coalesce(u.full_name,u.email,'Unnamed account') AS title,p.status,0 AS version,
+          p.user_id,
+          concat_ws(' · ',
+            initcap(u.role::text),
+            CASE WHEN p.full_name IS NOT NULL THEN concat('Requested name: ', p.full_name) END,
+            CASE WHEN p.phone IS NOT NULL THEN concat('Requested phone: ', p.phone) END,
+            CASE WHEN p.status='pending' AND p.phone IS NOT NULL THEN concat('Current phone: ', u.phone) END
+          ) AS detail,
+          (SELECT reason FROM operations_audit WHERE subject_id=p.id AND scope='support' ORDER BY id DESC LIMIT 1) AS last_reason
+          FROM profile_change_requests p JOIN users u ON u.id=p.user_id
+          WHERE p.status=$1 AND ($2::uuid IS NULL OR p.id>$2) ORDER BY p.id LIMIT 26`,
+            [status, after ?? null],
+          ),
+        );
           FROM operations_cases c LEFT JOIN job_reviews r ON c.kind='review' AND r.request_id=c.request_id
           WHERE c.kind=$1 AND c.status=$2 AND ($3::uuid IS NULL OR c.id>$3) ORDER BY c.id LIMIT 26`,
           [queue === 'disputes' ? 'dispute' : 'review', status, after ?? null],
@@ -155,6 +176,8 @@ export class OperationsService {
         const [job] = await tx.query(
           `SELECT id FROM service_requests WHERE id=$1
           AND ($2=false OR EXISTS(SELECT 1 FROM job_reviews WHERE request_id=$1 AND published)) FOR SHARE`,
+      else if (dto.action === 'approve-profile' || dto.action === 'reject-profile')
+        await this.decideProfile(tx, id, dto.action === 'approve-profile');
           [id, review],
         );
         if (!job)
@@ -206,6 +229,30 @@ export class OperationsService {
       'SELECT kind,status,request_id FROM operations_cases WHERE id=$1 FOR UPDATE',
       [id],
     );
+  private async decideProfile(tx: EntityManager, id: string, approve: boolean) {
+    const [request] = await tx.query<{ user_id: string }[]>(
+      'SELECT user_id FROM profile_change_requests WHERE id=$1',
+      [id],
+    );
+    if (!request) throw new NotFoundException('Profile change not found.');
+    // Same lock order as a user editing their profile: account first, then request.
+    await tx.query('SELECT id FROM users WHERE id=$1 FOR UPDATE', [request.user_id]);
+    const [decided] = await tx.query<{ full_name: string | null; phone: string | null }[]>(
+      `WITH decided AS (
+         UPDATE profile_change_requests SET status=$2,decided_at=now()
+         WHERE id=$1 AND status='pending' RETURNING full_name,phone
+       ) SELECT full_name,phone FROM decided`,
+      [id, approve ? 'approved' : 'rejected'],
+    );
+    if (!decided) throw new ConflictException('Refresh the profile queue.');
+    if (approve)
+      await tx.query(
+        `UPDATE users SET full_name=coalesce($2,full_name),phone=coalesce($3,phone),updated_at=now()
+         WHERE id=$1`,
+        [request.user_id, decided.full_name, decided.phone],
+      );
+  }
+
     if (!entry) throw new NotFoundException('Case not found.');
     if (
       entry.status !== 'open' ||
