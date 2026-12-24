@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, StyleSheet, Text, View } from 'react-native';
 import { playIncomingJobAlert, preloadIncomingJobAlert, stopIncomingJobAlert } from './alert-sound';
 import {
@@ -23,6 +23,7 @@ import { distanceMetersBetween } from './map/google-maps';
 import { MapProvider } from './map/map-provider';
 import { JobConversation } from './job-engagement';
 import { JobPricing, Wallet } from './settlement';
+import { useServiceLabels } from './service-labels';
 import { useAvailableJobAlert, useEmitMechanicLocation, useJobUpdate } from './job-updates';
 import {
   isMechanicBackgroundLocationRunning,
@@ -36,12 +37,15 @@ import {
   Card,
   ConfirmModal,
   Field,
+  Icon,
   JobProgressStepper,
   Notice,
+  Screen,
   SectionTitle,
   StatusBadge,
   palette,
   styles,
+  useBackAction,
   useCopy,
 } from './ui';
 
@@ -68,16 +72,20 @@ export function Mechanic({
   expired,
   userId,
   walletSandbox = false,
+  header,
 }: {
   api: ReturnType<typeof createApi>;
   expired: () => void;
   userId: string;
   walletSandbox?: boolean;
+  header?: ReactNode;
 }) {
   const c = useCopy();
+  const { issueLabel, vehicleTypeLabel } = useServiceLabels();
   const [tab, setTab] = useState<'available' | 'assigned' | 'history' | 'profile' | 'wallet'>(
     'available',
   );
+  useBackAction(tab === 'available' ? null : () => setTab('available'));
   const [profile, setProfile] = useState<MechanicProfile | null>(null);
   const [availableJobs, setAvailableJobs] = useState<AvailableJob[]>([]);
   const [assignedJobs, setAssignedJobs] = useState<Job[]>([]);
@@ -428,56 +436,66 @@ export function Mechanic({
     !profile?.verification || ['legacy', 'verified'].includes(profile.verification);
 
   return (
-    <>
-      <BottomNav
-        items={[
-          {
-            key: 'available',
-            icon: '📞',
-            title: c('mechanic.available_jobs'),
-            active: tab === 'available',
-            badgeCount: availableJobs.length,
-            onPress: () => setTab('available'),
-          },
-          {
-            key: 'assigned',
-            icon: '🔧',
-            title: c('mechanic.assigned_jobs'),
-            active: tab === 'assigned',
-            badgeCount: activeAssignedCount,
-            onPress: () => setTab('assigned'),
-          },
-          {
-            key: 'profile',
-            icon: '👤',
-            title: c('mechanic.profile_and_status'),
-            active: tab === 'profile',
-            onPress: () => setTab('profile'),
-          },
-          {
-            key: 'history',
-            icon: '🕒',
-            title: c('history.tab'),
-            active: tab === 'history',
-            onPress: () => setTab('history'),
-          },
-          ...(walletSandbox
-            ? [
-                {
-                  key: 'wallet',
-                  icon: '💳',
-                  title: c('settlement.wallet'),
-                  active: tab === 'wallet',
-                  onPress: () => setTab('wallet'),
-                },
-              ]
-            : []),
-        ]}
-      />
-
+    <Screen
+      header={header}
+      pageKey={tab}
+      footer={
+        <BottomNav
+          items={[
+            {
+              key: 'available',
+              icon: 'call' as const,
+              title: c('mechanic.available_jobs'),
+              label: c('nav.available'),
+              active: tab === 'available',
+              badgeCount: availableJobs.length,
+              onPress: () => setTab('available'),
+            },
+            {
+              key: 'assigned',
+              icon: 'construct' as const,
+              title: c('mechanic.assigned_jobs'),
+              label: c('nav.assigned'),
+              active: tab === 'assigned',
+              badgeCount: activeAssignedCount,
+              onPress: () => setTab('assigned'),
+            },
+            {
+              key: 'profile',
+              icon: 'person' as const,
+              title: c('mechanic.profile_and_status'),
+              label: c('nav.status'),
+              active: tab === 'profile',
+              onPress: () => setTab('profile'),
+            },
+            {
+              key: 'history',
+              icon: 'time' as const,
+              title: c('history.tab'),
+              label: c('nav.history'),
+              active: tab === 'history',
+              onPress: () => setTab('history'),
+            },
+            ...(walletSandbox
+              ? [
+                  {
+                    key: 'wallet',
+                    icon: 'wallet' as const,
+                    title: c('settlement.wallet'),
+                    label: c('nav.wallet'),
+                    active: tab === 'wallet',
+                    onPress: () => setTab('wallet'),
+                  },
+                ]
+              : []),
+          ]}
+        />
+      }
+    >
       {messageAlertJobId && (
         <View accessibilityRole="alert" style={mechStyles.messageBanner}>
-          <Text style={mechStyles.messageBannerText}>💬 {c('engagement.new_message_banner')}</Text>
+          <Icon name="chatbubble-ellipses" color={palette.infoText} />
+          <Text style={mechStyles.messageBannerText}>{c('engagement.new_message_banner')}</Text>
           <View style={mechStyles.messageBannerActions}>
             <Button
               title={c('engagement.open_new_message')}
@@ -492,8 +510,8 @@ export function Mechanic({
               }}
             />
             <Button
-              title="✕"
-              variant="secondary"
+              title={c('ui.dismiss')}
+              variant="ghost"
               size="sm"
               onPress={() => setMessageAlertJobId(null)}
             />
@@ -502,11 +520,9 @@ export function Mechanic({
       )}
 
       {(loading || busy) && (
-        <View style={mechStyles.loadingPill}>
-          <Text accessibilityLiveRegion="polite" style={mechStyles.loadingText}>
-            {c('mechanic.loading')}
-          </Text>
-        </View>
+        <Text accessibilityLiveRegion="polite" style={styles.mutedText}>
+          {c('mechanic.loading')}
+        </Text>
       )}
 
       {incomingAlert && (
@@ -570,7 +586,8 @@ export function Mechanic({
             right={
               <Button
                 title={c('mechanic.refresh')}
-                variant="secondary"
+                variant="ghost"
+                icon="refresh"
                 size="sm"
                 disabled={busy}
                 onPress={() => void run(() => loadAll())}
@@ -866,7 +883,7 @@ export function Mechanic({
           {profile?.verification === 'pending' && (
             <Card style={mechStyles.pendingReviewCard}>
               <Text style={mechStyles.pendingReviewTitle}>
-                ⏳ {c('mechanic.verification_review_title')}
+                {c('mechanic.verification_review_title')}
               </Text>
               <Text style={styles.bodyText}>{c('mechanic.verification_review_body')}</Text>
               <Text style={styles.mutedText}>
@@ -887,7 +904,8 @@ export function Mechanic({
             right={
               <Button
                 title={c('mechanic.refresh')}
-                variant="secondary"
+                variant="ghost"
+                icon="refresh"
                 size="sm"
                 disabled={busy}
                 onPress={() => void run(() => loadAll())}
@@ -936,7 +954,8 @@ export function Mechanic({
               <Card key={j.id} style={mechStyles.offerCard}>
                 <View style={styles.rowBetween}>
                   <Text style={[styles.cardTitle, mechStyles.flexTitle]}>
-                    {j.vehicle.label} ({j.vehicle.type}) · {j.serviceType}
+                    {j.vehicle.label} ({vehicleTypeLabel(j.vehicle.type)}) ·{' '}
+                    {issueLabel(j.serviceType)}
                   </Text>
                 </View>
                 <Text style={styles.bodyText}>{j.description}</Text>
@@ -983,7 +1002,8 @@ export function Mechanic({
             right={
               <Button
                 title={c('mechanic.refresh')}
-                variant="secondary"
+                variant="ghost"
+                icon="refresh"
                 size="sm"
                 disabled={busy}
                 onPress={() => void run(() => loadAll())}
@@ -1016,7 +1036,7 @@ export function Mechanic({
                     <Card key={j.id}>
                       <View style={styles.rowBetween}>
                         <Text style={[styles.cardTitle, mechStyles.flexTitle]}>
-                          {j.vehicle.label} · {j.serviceType}
+                          {j.vehicle.label} · {issueLabel(j.serviceType)}
                         </Text>
                         <StatusBadge status={j.status} label={c(`status.${j.status}`)} />
                       </View>
@@ -1151,35 +1171,18 @@ export function Mechanic({
           />
         </>
       )}
-    </>
+    </Screen>
   );
 }
 
 const mechStyles = StyleSheet.create({
-  loadingPill: {
-    alignSelf: 'flex-start',
-    backgroundColor: palette.accentSoft,
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 5,
-  },
-  loadingText: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: palette.primary,
-  },
   callBanner: {
     padding: 16,
     gap: 10,
-    borderRadius: 20,
-    borderWidth: 2,
+    borderRadius: 14,
+    borderWidth: 1,
     borderColor: palette.warning,
     backgroundColor: palette.warningSoft,
-    shadowColor: '#D97706',
-    shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.18,
-    shadowRadius: 14,
-    elevation: 4,
   },
   callBadge: {
     alignSelf: 'flex-start',
