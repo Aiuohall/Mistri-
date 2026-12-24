@@ -1,5 +1,17 @@
-import { useContext, type PropsWithChildren, type ReactNode } from 'react';
 import {
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type PropsWithChildren,
+  type ReactNode,
+} from 'react';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import {
+  Animated,
+  BackHandler,
+  Keyboard,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -51,8 +63,54 @@ export function useCopy() {
   return useAppLocale().t;
 }
 
+export type IconName = ComponentProps<typeof Ionicons>['name'];
+
+export function Icon({
+  name,
+  size = 20,
+  color = palette.primary,
+}: {
+  name: IconName;
+  size?: number;
+  color?: string;
+}) {
+  return (
+    <Ionicons
+      name={name}
+      size={size}
+      color={color}
+      accessibilityElementsHidden
+      importantForAccessibility="no"
+    />
+  );
+}
+
+/** Android's back button runs `onBack` while it is set, instead of leaving the app. */
+export function useBackAction(onBack: (() => void) | null) {
+  const latest = useRef(onBack);
+  latest.current = onBack;
+  const enabled = onBack !== null;
+  useEffect(() => {
+    if (!enabled || Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      latest.current?.();
+      return true;
+    });
+    return () => sub.remove();
+  }, [enabled]);
+}
+
 export type ButtonVariant =
   'primary' | 'accent' | 'secondary' | 'danger' | 'dangerOutline' | 'ghost';
+
+const BUTTON_ICON_COLOR: Record<ButtonVariant, string> = {
+  primary: '#FFFFFF',
+  accent: '#FFFFFF',
+  secondary: palette.text,
+  danger: '#FFFFFF',
+  dangerOutline: palette.dangerText,
+  ghost: palette.primary,
+};
 
 export function Button({
   title,
@@ -60,6 +118,7 @@ export function Button({
   disabled = false,
   variant = 'primary',
   size = 'md',
+  icon,
   style,
 }: {
   title: string;
@@ -67,11 +126,13 @@ export function Button({
   disabled?: boolean;
   variant?: ButtonVariant;
   size?: 'md' | 'sm';
+  icon?: IconName;
   style?: StyleProp<ViewStyle>;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={title}
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
@@ -89,6 +150,9 @@ export function Button({
         style,
       ]}
     >
+      {icon && (
+        <Icon name={icon} size={size === 'sm' ? 16 : 19} color={BUTTON_ICON_COLOR[variant]} />
+      )}
       <Text
         style={[
           styles.buttonTextBase,
@@ -453,23 +517,23 @@ export const styles = StyleSheet.create({
   },
   buttonBase: {
     paddingVertical: 13,
-    paddingHorizontal: 16,
-    minHeight: 46,
-    borderRadius: 14,
+    paddingHorizontal: 18,
+    minHeight: 50,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
   },
   buttonSm: {
     paddingVertical: 8,
-    paddingHorizontal: 12,
-    minHeight: 36,
+    paddingHorizontal: 14,
+    minHeight: 40,
     borderRadius: 10,
   },
   buttonPrimary: {
     backgroundColor: palette.primary,
   },
   buttonAccent: {
-    backgroundColor: palette.accent,
+    backgroundColor: palette.accentPressed,
   },
   buttonSecondary: {
     backgroundColor: palette.surface,
@@ -536,6 +600,8 @@ export const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
     color: palette.textSecondary,
+    flexDirection: 'row',
+    gap: 8,
   },
   tabPillTextActive: {
     color: '#FFFFFF',
