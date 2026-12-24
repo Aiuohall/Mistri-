@@ -26,6 +26,8 @@ const notices: Record<string, string> = {
   verify: 'The decision could not be confirmed. Check the transfer history before retrying.',
   reset_sent:
     'If that staff email is registered, a password reset link has been sent. Check your inbox.',
+  reset_failed:
+    'The reset email could not be sent. Try again later, or ask an administrator to check the Supabase email settings.',
   password_updated: 'Password updated. Sign in with your new password.',
   rate_limited: 'Too many reset requests. Wait a few minutes and try again.',
   invalid_email: 'Enter a valid staff email address.',
