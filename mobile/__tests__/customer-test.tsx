@@ -21,7 +21,7 @@ beforeEach(() => {
 
 const vehicle = { id: 'vehicle-1', label: 'Family car', type: 'car' };
 function customerApi() {
-  return jest.fn(async (path: string) => (path === '/vehicles' ? [vehicle] : []));
+  return jest.fn(async (path: string): Promise<unknown> => (path === '/vehicles' ? [vehicle] : []));
 }
 async function requestForm(api = customerApi()) {
   const ui = await render(
@@ -129,7 +129,7 @@ it('adds a vehicle and submits a request only after selecting a pickup', async (
     </AppLocaleProvider>,
   );
   await waitFor(() => expect(ui.getByText('No requests yet.')).toBeOnTheScreen());
-  await fireEvent.press(ui.getByRole('button', { name: 'Add vehicle' }));
+  await fireEvent.press(ui.getByRole('button', { name: 'Your vehicles' }));
   await fireEvent.changeText(ui.getByLabelText('Vehicle name'), 'Family car');
   await fireEvent.press(ui.getByRole('button', { name: 'Save vehicle' }));
   await waitFor(() => expect(ui.getByText('Where do you need help?')).toBeOnTheScreen());
@@ -202,7 +202,7 @@ it.each([
           mechanic: { displayName: 'Rahim Auto Care' },
         },
       ];
-    currentStatus = status === 'open' ? 'cancelled' : 'paid';
+    currentStatus = path.endsWith('/cancel') ? 'cancelled' : 'paid';
     return {};
   });
   const ui = await render(
@@ -210,6 +210,8 @@ it.each([
       <Customer api={api} expired={jest.fn()} />
     </AppLocaleProvider>,
   );
+  await waitFor(() => expect(ui.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+  await fireEvent.press(ui.getByRole('button', { name: 'My requests' }));
   await waitFor(() => expect(ui.getByText(status.replaceAll('_', ' '))).toBeOnTheScreen());
   expect(ui.queryByText('PRIVATE-REG')).toBeNull();
   expect(ui.queryByText('23.75, 90.37')).toBeNull();
@@ -217,17 +219,18 @@ it.each([
   expect(ui.getByText('PRIVATE-REG')).toBeOnTheScreen();
   expect(ui.getByText('23.75, 90.37')).toBeOnTheScreen();
   expect(ui.getByText('Rahim Auto Care')).toBeOnTheScreen();
-  if (status === 'open' || status === 'completed') {
-    await fireEvent.press(
-      ui.getByRole('button', { name: status === 'open' ? 'Cancel request' : 'Confirm cash paid' }),
-    );
+  const cancellable = !['completed', 'paid', 'cancelled'].includes(status);
+  if (cancellable || status === 'completed') {
+    const action = cancellable ? 'Cancel request' : 'Confirm cash paid';
+    await fireEvent.press(ui.getByRole('button', { name: action }));
     expect(api).not.toHaveBeenCalledWith(expect.stringContaining('/request-1/'), {});
-    await fireEvent.press(ui.getByRole('button', { name: 'Confirm' }));
-    await waitFor(() =>
-      expect(ui.getByText(status === 'open' ? 'cancelled' : 'paid')).toBeOnTheScreen(),
+    // The dialog repeats "Cancel request", so its button is the last one.
+    await fireEvent.press(
+      ui.getAllByRole('button', { name: cancellable ? action : 'Confirm' }).at(-1)!,
     );
+    await waitFor(() => expect(ui.getByText(cancellable ? 'cancelled' : 'paid')).toBeOnTheScreen());
     expect(api).toHaveBeenCalledWith(
-      '/service-requests/request-1/' + (status === 'open' ? 'cancel' : 'confirm-cash-payment'),
+      '/service-requests/request-1/' + (cancellable ? 'cancel' : 'confirm-cash-payment'),
       {},
     );
   } else {
@@ -294,7 +297,7 @@ it('discovers nearby online mechanics with map view and privacy-safe distance in
   );
 });
 
-it('shows past completed/paid work engagements in Job history without active jobs', async () => {
+it('separates current and previous requests on the My requests page', async () => {
   const api = jest.fn(async (path: string) => {
     if (path === '/vehicles') return [vehicle];
     if (path === '/service-requests/mine') {
@@ -332,13 +335,74 @@ it('shows past completed/paid work engagements in Job history without active job
     </AppLocaleProvider>,
   );
   await waitFor(() => expect(ui.getByText('open')).toBeOnTheScreen());
-  await fireEvent.press(ui.getByRole('button', { name: 'Job history' }));
+  // The home page only shows what is still going on.
+  expect(ui.queryByText('paid')).toBeNull();
+  await fireEvent.press(ui.getByRole('button', { name: 'My requests' }));
 
-  await waitFor(() => expect(ui.getByText('Work history')).toBeOnTheScreen());
-  expect(ui.getByText('Past engagements: 1')).toBeOnTheScreen();
+  expect(ui.getByText('Current')).toBeOnTheScreen();
+  expect(ui.getByText('Previous')).toBeOnTheScreen();
+  expect(ui.getByText('open')).toBeOnTheScreen();
   expect(ui.getByText('Mechanic: Dhaka Test Garage')).toBeOnTheScreen();
   expect(ui.getByText('paid')).toBeOnTheScreen();
-  expect(ui.queryByText('open')).toBeNull();
+  expect(ui.getAllByRole('button', { name: 'Cancel request' })).toHaveLength(1);
+});
+
+const openJob = {
+  id: 'req-open',
+  status: 'open',
+  vehicle,
+  serviceType: 'battery',
+  description: 'Battery is dead',
+  latitude: 23.75,
+  longitude: 90.37,
+  mechanic: null,
+};
+const BUSY_VEHICLE =
+  'This vehicle already has a request in progress. Finish or cancel it before sending another.';
+
+it('blocks a second request for a vehicle that already has one', async () => {
+  const bike = { id: 'vehicle-2', label: 'Bike', type: 'motorcycle' };
+  const api = jest.fn(async (path: string) =>
+    path === '/vehicles' ? [vehicle, bike] : path === '/service-requests/mine' ? [openJob] : {},
+  );
+  const ui = await render(
+    <AppLocaleProvider initialLanguage="en">
+      <Customer api={api} expired={jest.fn()} />
+    </AppLocaleProvider>,
+  );
+  await waitFor(() => expect(ui.getByText('open')).toBeOnTheScreen());
+  await fireEvent.press(ui.getByRole('button', { name: 'Request help' }));
+  // The free vehicle is chosen first.
+  expect(ui.getByRole('button', { name: 'Bike' })).toBeSelected();
+  expect(ui.queryByText(BUSY_VEHICLE)).toBeNull();
+
+  await fireEvent.press(ui.getByRole('button', { name: 'Family car' }));
+  expect(ui.getByText(BUSY_VEHICLE)).toBeOnTheScreen();
+  expect(ui.getByRole('button', { name: 'Send request' })).toBeDisabled();
+  await fireEvent.press(ui.getByRole('button', { name: 'See that request' }));
+  expect(ui.getByText('Battery is dead')).toBeOnTheScreen();
+});
+
+it('explains a refused duplicate that was sent from another phone', async () => {
+  jest
+    .mocked(Location.requestForegroundPermissionsAsync)
+    .mockResolvedValue({ granted: true } as Location.LocationPermissionResponse);
+  jest.mocked(Location.getCurrentPositionAsync).mockResolvedValue({
+    coords: { latitude: 23.75, longitude: 90.37 },
+  } as Location.LocationObject);
+  let refused = false;
+  const api = jest.fn(async (path: string) => {
+    if (path === '/vehicles') return [vehicle];
+    if (path === '/service-requests/mine') return refused ? [openJob] : [];
+    refused = true;
+    throw new ApiError(409);
+  });
+  const ui = await requestForm(api);
+  await fireEvent.press(ui.getByRole('button', { name: 'Use my current location' }));
+  await waitFor(() => expect(ui.getByRole('button', { name: 'Send request' })).toBeEnabled());
+  await fireEvent.press(ui.getByRole('button', { name: 'Send request' }));
+  await waitFor(() => expect(ui.getByRole('alert')).toHaveTextContent(BUSY_VEHICLE));
+  expect(ui.getByRole('button', { name: 'See that request' })).toBeOnTheScreen();
 });
 
 it('auto-selects the saved vehicle and shows clear hints until all fields are ready', async () => {
