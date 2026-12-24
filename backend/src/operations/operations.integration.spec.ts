@@ -3,6 +3,8 @@ import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 import { appDataSource } from '../database/data-source';
+import { MechanicProfile } from '../mechanics/mechanic-profile.entity';
+import { MechanicsService } from '../mechanics/mechanics.service';
 import { User } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
 import { SupabaseJwtVerifier } from '../auth/supabase-jwt-verifier.service';
@@ -208,6 +210,63 @@ const connection = process.env.MISTRI_PHASE9_TEST_DATABASE_URL;
     expect(await users.getAvatar(customer)).toBe('data:image/jpeg;base64,' + jpeg);
     await users.removeAvatar(customer);
     expect(await users.getAvatar(customer)).toBeNull();
+  });
+  it('only verifies a rejected mechanic after they send their details again', async () => {
+    const rejected = randomUUID();
+    await db.query(
+      `INSERT INTO users(id,email,role,onboarding_completed) VALUES($1,$2,'mechanic',true)`,
+      [rejected, rejected + '@example.com'],
+    );
+    await db.query(
+      `INSERT INTO mechanics(user_id,display_name,service_types) VALUES($1,'Rejected','{car}')`,
+      [rejected],
+    );
+    const path = 'decisions/' + rejected;
+    const stored = async () =>
+      (
+        await db.query(
+          'SELECT verification,verification_version AS version FROM mechanics WHERE user_id=$1',
+          [rejected],
+        )
+      )[0];
+    expect((await request(staff, path, cmd('reject', 0))).status).toBe(201);
+    expect((await request(staff, path, cmd('verify', 1))).status).toBe(409);
+    expect(await stored()).toEqual({ verification: 'rejected', version: 1 });
+
+    const mechanics = new MechanicsService(db.getRepository(MechanicProfile));
+    const details = { displayName: 'Corrected', serviceTypes: ['car'] };
+    expect(await mechanics.upsertProfile(rejected, details)).toMatchObject({
+      verification: 'pending',
+      isOnline: false,
+    });
+    expect(await stored()).toEqual({ verification: 'pending', version: 2 });
+    expect((await request(staff, path, cmd('reject', 2))).status).toBe(201);
+
+    await new UsersService(db.getRepository(User)).completeOnboarding(
+      { id: rejected, email: rejected + '@example.com' } as never,
+      {
+        role: 'mechanic',
+        fullName: 'Rejected Mechanic',
+        phone: '+8801700000099',
+        cityArea: 'Dhaka',
+        ...details,
+      } as never,
+    );
+    expect(await stored()).toEqual({ verification: 'pending', version: 4 });
+    expect((await request(staff, path, cmd('verify', 4))).status).toBe(201);
+    // Saving again must not disturb an approved mechanic.
+    await mechanics.upsertProfile(rejected, details);
+    expect(await stored()).toEqual({ verification: 'verified', version: 5 });
+
+    await mechanics.updateAvailability(rejected, { isOnline: true });
+    const { locationUpdatedAt } = await mechanics.updateLocation(rejected, {
+      latitude: 23.75,
+      longitude: 90.37,
+    });
+    expect(Date.parse(locationUpdatedAt)).not.toBeNaN();
+    await expect(
+      mechanics.updateLocation(rejected, { latitude: 23.75, longitude: 90.37 }),
+    ).rejects.toThrow('at least 15 seconds');
   });
   it('verifies once and enforces suspension despite retries or stale decisions', async () => {
     const path = 'decisions/' + mechanic,

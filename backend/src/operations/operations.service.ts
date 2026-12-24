@@ -218,7 +218,8 @@ export class OperationsService {
         ? ['legacy', 'pending']
         : target === 'suspended'
           ? ['verified', 'legacy']
-          : ['pending', 'legacy', 'rejected', 'suspended'];
+          : // A rejected mechanic must send corrected details first, which returns them to pending.
+            ['pending', 'legacy', 'suspended'];
     if (profile.verification_version !== dto.version || !allowed.includes(profile.verification))
       throw new ConflictException('Refresh the mechanic queue.');
     await tx.query(

@@ -1,4 +1,4 @@
-import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { Text } from 'react-native';
 import { playIncomingJobAlert } from '../src/alert-sound';
 import { ApiError } from '../src/api';
@@ -306,4 +306,61 @@ it('plays the alert sound and shows the call banner when a new open job arrives'
       title: 'New roadside call received!',
     }),
   );
+});
+
+it('sends a rejected mechanic to correct their details instead of going online', async () => {
+  let current: object = { ...profile, verification: 'rejected' };
+  const api = jest.fn(async (path: string, _body?: object, method?: string) => {
+    if (path === '/mechanics/me') return current;
+    if (path === '/mechanics/me/profile' && method === 'PUT') {
+      current = { ...profile, verification: 'pending' };
+      return current;
+    }
+    if (path === '/service-requests/assigned/me') return [];
+    throw new Error(`Unexpected ${path}`);
+  });
+  const ui = await renderMechanic(api);
+
+  await waitFor(() =>
+    expect(ui.getByText(/Your application was not approved\./)).toBeOnTheScreen(),
+  );
+  expect(ui.queryByRole('button', { name: 'Go online' })).toBeNull();
+  await fireEvent.press(ui.getByRole('button', { name: 'Correct my details' }));
+  expect(ui.queryByRole('button', { name: 'Go online' })).toBeNull();
+
+  await fireEvent.press(ui.getByRole('button', { name: 'Send for review again' }));
+  await waitFor(() =>
+    expect(ui.getByText('Your profile is awaiting staff verification.')).toBeOnTheScreen(),
+  );
+  expect(ui.queryByText(/Your application was not approved\./)).toBeNull();
+});
+
+it('shows a rejection that happens while the mechanic is online', async () => {
+  jest.useFakeTimers();
+  try {
+    let rejected = false;
+    const api = jest.fn(async (path: string) => {
+      if (path === '/mechanics/me') {
+        return rejected
+          ? { ...profile, verification: 'rejected' }
+          : { ...profile, isOnline: true, verification: 'legacy' };
+      }
+      if (path === '/service-requests/available') {
+        if (rejected) throw new ApiError(400);
+        return [availableJob];
+      }
+      if (path === '/service-requests/assigned/me') return [];
+      return {};
+    });
+    const ui = await renderMechanic(api);
+    await waitFor(() => expect(ui.getByText(/Family car/)).toBeOnTheScreen());
+    rejected = true;
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(5_500);
+    });
+    expect(ui.getByText(/Your application was not approved\./)).toBeOnTheScreen();
+    expect(ui.queryByText(/Family car/)).toBeNull();
+  } finally {
+    jest.useRealTimers();
+  }
 });

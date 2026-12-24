@@ -110,6 +110,12 @@ export const english = {
   'mechanic.status_offline': 'Status: Offline',
   'mechanic.go_online': 'Go online',
   'mechanic.verification_pending': 'Your profile is awaiting staff verification.',
+  'mechanic.verification_rejected':
+    'Your application was not approved. Correct your details in your profile and send them again for review.',
+  'mechanic.send_again': 'Send for review again',
+  'mechanic.fix_details': 'Correct my details',
+  'mechanic.alert_volume_hint':
+    'No sound? Raise the alarm volume on your phone and allow notifications for Mistri.',
   'mechanic.verification_blocked': 'Contact support about your profile before taking new jobs.',
   'mechanic.go_offline': 'Go offline',
   'mechanic.update_location_now': 'Update location now',
@@ -489,6 +495,12 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'mechanic.status_offline': 'অবস্থা: অফলাইন',
   'mechanic.go_online': 'অনলাইন হোন',
   'mechanic.verification_pending': 'আপনার প্রোফাইল যাচাইয়ের অপেক্ষায় আছে।',
+  'mechanic.verification_rejected':
+    'আপনার আবেদন অনুমোদিত হয়নি। তথ্য ঠিক করে আবার যাচাইয়ের জন্য পাঠান।',
+  'mechanic.send_again': 'আবার যাচাইয়ের জন্য পাঠান',
+  'mechanic.fix_details': 'আমার তথ্য ঠিক করুন',
+  'mechanic.alert_volume_hint':
+    'শব্দ শোনা যাচ্ছে না? ফোনের অ্যালার্ম ভলিউম বাড়ান এবং মিস্ত্রির নোটিফিকেশন চালু রাখুন।',
   'mechanic.verification_blocked':
     'নতুন কাজ নেওয়ার আগে আপনার প্রোফাইল সম্পর্কে সহায়তা দলের সঙ্গে যোগাযোগ করুন।',
   'mechanic.go_offline': 'অফলাইন হোন',
