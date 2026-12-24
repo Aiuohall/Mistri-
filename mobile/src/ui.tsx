@@ -269,17 +269,47 @@ export function SelectChip({
   );
 }
 
-export function Field({ label, returnKeyType, ...props }: TextInputProps & { label: string }) {
+export function Field({
+  label,
+  returnKeyType,
+  secureTextEntry,
+  ...props
+}: TextInputProps & { label: string }) {
+  const c = useCopy();
+  const [revealed, setRevealed] = useState(false);
+  const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
       <Text style={styles.fieldLabel}>{label}</Text>
-      <TextInput
-        accessibilityLabel={label}
-        placeholderTextColor={palette.textMuted}
-        returnKeyType={returnKeyType ?? (props.multiline ? 'default' : 'done')}
-        style={[styles.input, props.multiline && styles.inputMultiline]}
-        {...props}
-      />
+      <View style={[styles.inputWrap, focused && styles.inputWrapFocused]}>
+        <TextInput
+          accessibilityLabel={label}
+          placeholderTextColor={palette.textMuted}
+          returnKeyType={returnKeyType ?? (props.multiline ? 'default' : 'done')}
+          secureTextEntry={secureTextEntry && !revealed}
+          style={[styles.input, props.multiline && styles.inputMultiline]}
+          {...props}
+          onFocus={(event) => {
+            setFocused(true);
+            props.onFocus?.(event);
+          }}
+          onBlur={(event) => {
+            setFocused(false);
+            props.onBlur?.(event);
+          }}
+        />
+        {secureTextEntry && (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={c(revealed ? 'ui.hide_password' : 'ui.show_password')}
+            hitSlop={8}
+            onPress={() => setRevealed((value) => !value)}
+            style={styles.inputReveal}
+          >
+            <Icon name={revealed ? 'eye-off-outline' : 'eye-outline'} color={palette.textMuted} />
+          </Pressable>
+        )}
+      </View>
     </View>
   );
 }
@@ -739,15 +769,28 @@ export const styles = StyleSheet.create({
     color: palette.textSecondary,
   },
   input: {
-    backgroundColor: palette.surfaceMuted,
+    flex: 1,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    minHeight: 50,
+    fontSize: 16,
+    color: palette.text,
+  },
+  inputWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: palette.surface,
     borderWidth: 1,
     borderColor: palette.borderStrong,
     borderRadius: 12,
+  },
+  inputWrapFocused: {
+    borderColor: palette.primary,
+  },
+  inputReveal: {
     paddingHorizontal: 14,
-    paddingVertical: 11,
-    minHeight: 46,
-    fontSize: 15,
-    color: palette.text,
+    alignSelf: 'stretch',
+    justifyContent: 'center',
   },
   inputMultiline: {
     minHeight: 84,
