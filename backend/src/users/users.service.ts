@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   ConflictException,
   ForbiddenException,
   Injectable,
@@ -13,6 +14,8 @@ import type { CompleteOnboardingDto } from '../auth/dto/complete-onboarding.dto'
 import type { UpdateUserProfileDto } from '../auth/dto/update-user-profile.dto';
 import { User } from './user.entity';
 import { UserRole } from './user-role.enum';
+
+const AVATAR_MAX_BYTES = 65_536;
 
 export interface ProfileChange {
   fullName: string | null;
@@ -196,6 +199,35 @@ export class UsersService {
     return { fullName: latest.full_name, phone: latest.phone, status: latest.status };
   }
 
+  async getAvatar(userId: string): Promise<string | null> {
+    const [row] = await this.usersRepository.manager.query<Array<{ image: Buffer }>>(
+      'SELECT image FROM user_avatars WHERE user_id = $1',
+      [userId],
+    );
+    return row ? 'data:image/jpeg;base64,' + row.image.toString('base64') : null;
+  }
+
+  async setAvatar(identity: AuthenticatedIdentity, base64: string): Promise<string> {
+    const image = Buffer.from(base64, 'base64');
+    const isJpeg = image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff;
+    if (!isJpeg || image.length > AVATAR_MAX_BYTES) {
+      throw new BadRequestException('Upload a JPEG picture of up to 64 KB.');
+    }
+    await this.getOrCreateFromIdentity(identity);
+    await this.usersRepository.manager.query(
+      `INSERT INTO user_avatars (user_id, image) VALUES ($1, $2)
+       ON CONFLICT (user_id) DO UPDATE SET image = EXCLUDED.image, updated_at = now()`,
+      [identity.id, image],
+    );
+    return 'data:image/jpeg;base64,' + image.toString('base64');
+  }
+
+  async removeAvatar(userId: string): Promise<void> {
+    await this.usersRepository.manager.query('DELETE FROM user_avatars WHERE user_id = $1', [
+      userId,
+    ]);
+  }
+
   /**
    * Replaces any waiting request instead of editing it, so staff can never
    * approve values that changed after they opened the queue.
@@ -302,6 +334,7 @@ export class UsersService {
       }
 
       if (!hardDeleted) {
+        await manager.query('DELETE FROM user_avatars WHERE user_id = $1', [identity.id]);
         await manager.query('DELETE FROM profile_change_requests WHERE user_id = $1', [
           identity.id,
         ]);
