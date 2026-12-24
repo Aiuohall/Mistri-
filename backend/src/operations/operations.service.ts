@@ -46,6 +46,7 @@ export class OperationsService {
       let openReviews = 0;
       let openDisputes = 0;
       let pendingMechanics = 0;
+      let pendingProfiles = 0;
       if (scopes.includes('support')) {
         const [counts] = await tx.query<Array<{ open_reviews: number; open_disputes: number }>>(
           `SELECT
@@ -55,6 +56,10 @@ export class OperationsService {
         );
         openReviews = counts?.open_reviews ?? 0;
         openDisputes = counts?.open_disputes ?? 0;
+        const [profiles] = await tx.query<Array<{ pending: number }>>(
+          "SELECT count(*)::int AS pending FROM profile_change_requests WHERE status = 'pending'",
+        );
+        pendingProfiles = profiles?.pending ?? 0;
       }
       if (scopes.includes('verification')) {
         const [counts] = await tx.query<Array<{ pending_mechanics: number }>>(
@@ -62,7 +67,7 @@ export class OperationsService {
         );
         pendingMechanics = counts?.pending_mechanics ?? 0;
       }
-      return { openReviews, openDisputes, pendingMechanics };
+      return { openReviews, openDisputes, pendingMechanics, pendingProfiles };
     });
   }
 
@@ -96,11 +101,6 @@ export class OperationsService {
             [status, after ?? null],
           ),
         );
-      return page(
-        await tx.query<{ id: string }[]>(
-          `SELECT c.id,c.request_id,c.status,c.reason AS title,0 AS version,
-          CASE WHEN c.kind='review' THEN concat(r.rating,'/5 · ',r.comment) END AS detail,
-          (SELECT reason FROM operations_audit WHERE subject_id=c.id AND scope='support' ORDER BY id DESC LIMIT 1) AS last_reason
       if (profiles)
         return page(
           await tx.query<{ id: string }[]>(
@@ -118,6 +118,11 @@ export class OperationsService {
             [status, after ?? null],
           ),
         );
+      return page(
+        await tx.query<{ id: string }[]>(
+          `SELECT c.id,c.request_id,c.status,c.reason AS title,0 AS version,
+          CASE WHEN c.kind='review' THEN concat(r.rating,'/5 · ',r.comment) END AS detail,
+          (SELECT reason FROM operations_audit WHERE subject_id=c.id AND scope='support' ORDER BY id DESC LIMIT 1) AS last_reason
           FROM operations_cases c LEFT JOIN job_reviews r ON c.kind='review' AND r.request_id=c.request_id
           WHERE c.kind=$1 AND c.status=$2 AND ($3::uuid IS NULL OR c.id>$3) ORDER BY c.id LIMIT 26`,
           [queue === 'disputes' ? 'dispute' : 'review', status, after ?? null],
@@ -171,13 +176,13 @@ export class OperationsService {
         return { action: dto.action };
       }
       if (verification) await this.verify(tx, id, dto);
+      else if (dto.action === 'approve-profile' || dto.action === 'reject-profile')
+        await this.decideProfile(tx, id, dto.action === 'approve-profile');
       else if (dto.action === 'open-dispute' || dto.action === 'report-review') {
         const review = dto.action === 'report-review';
         const [job] = await tx.query(
           `SELECT id FROM service_requests WHERE id=$1
           AND ($2=false OR EXISTS(SELECT 1 FROM job_reviews WHERE request_id=$1 AND published)) FOR SHARE`,
-      else if (dto.action === 'approve-profile' || dto.action === 'reject-profile')
-        await this.decideProfile(tx, id, dto.action === 'approve-profile');
           [id, review],
         );
         if (!job)
@@ -224,11 +229,6 @@ export class OperationsService {
     );
   }
 
-  private async resolve(tx: EntityManager, id: string, action: Command) {
-    const [entry] = await tx.query<{ kind: string; status: string; request_id: string }[]>(
-      'SELECT kind,status,request_id FROM operations_cases WHERE id=$1 FOR UPDATE',
-      [id],
-    );
   private async decideProfile(tx: EntityManager, id: string, approve: boolean) {
     const [request] = await tx.query<{ user_id: string }[]>(
       'SELECT user_id FROM profile_change_requests WHERE id=$1',
@@ -253,6 +253,11 @@ export class OperationsService {
       );
   }
 
+  private async resolve(tx: EntityManager, id: string, action: Command) {
+    const [entry] = await tx.query<{ kind: string; status: string; request_id: string }[]>(
+      'SELECT kind,status,request_id FROM operations_cases WHERE id=$1 FOR UPDATE',
+      [id],
+    );
     if (!entry) throw new NotFoundException('Case not found.');
     if (
       entry.status !== 'open' ||
