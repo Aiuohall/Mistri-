@@ -47,8 +47,17 @@ Every admin queue, decision, and audit download checks current database permissi
 ## 3. Monitoring, Backups & Pause Thresholds
 
 - **Automated health & Supabase keep-alive:** [`.github/workflows/keep-alive.yml`](../.github/workflows/keep-alive.yml) checks `/health` and `/health/ready` every 6 hours (keeping Supabase Free from auto-pausing). Before opening to live pilot users, upgrade the Render API from Free to an always-on instance so WebSockets and the push notification outbox never sleep.
-- **Automated weekly backup-restore drill:** Add the `STAGING_DATABASE_URL` secret in GitHub (**Settings → Secrets and variables → Actions**) to activate [`.github/workflows/backup-check.yml`](../.github/workflows/backup-check.yml). It dumps the `public` schema, restores it into a clean PostGIS 16 container, verifies migrations, and checks for zero wallet reconciliation discrepancies.
+- **Automated weekly backup-restore drill:** Add the `STAGING_DATABASE_URL` secret in GitHub (**Settings → Secrets and variables → Actions**) to activate [`.github/workflows/backup-check.yml`](../.github/workflows/backup-check.yml). It dumps the `public` schema, restores it into a clean PostgreSQL 17/PostGIS container, matching Supabase's server version, verifies migrations, and checks for zero wallet reconciliation discrepancies. Without the secret the workflow still finishes green but skips the drill; check the run summary for **Weekly backup restore check passed**.
 - **Manual staging restore & rollback rehearsal:** Run [`scripts/rehearse-staging-restore.ps1`](../scripts/rehearse-staging-restore.ps1) locally with `$env:STAGING_DATABASE_URL` set.
+
+### Changing the Supabase database password
+
+Render does not pick up a new database password by itself. The API applies migrations before it starts, so an old password keeps it from booting: `/health` times out and the Render logs show `password authentication failed for user "postgres"` (`28P01`).
+
+1. Reset the password in the Supabase dashboard's database settings.
+2. Update `DATABASE_URL` in **Render → Service → Environment** with the new Session pooler URI. URL-encode special characters in the password. Save and redeploy.
+3. Update the `STAGING_DATABASE_URL` GitHub Actions secret if it is configured.
+4. Confirm `/health` and `/health/ready` both return HTTP `200`, then run the **Health and Supabase Keep-Alive** workflow manually.
 
 ### Pause / Expand Thresholds
 

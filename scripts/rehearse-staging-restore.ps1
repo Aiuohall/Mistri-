@@ -22,10 +22,11 @@ $apiProc = $null
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
     $localPassword = [guid]::NewGuid().ToString('N')
+    # pg_dump refuses to dump a newer server, and Supabase runs PostgreSQL 17.
     $container = docker run --detach --rm --publish 127.0.0.1::5432 `
         --env "POSTGRES_PASSWORD=$localPassword" `
         --env "POSTGRES_DB=$targetDb" `
-        --tmpfs /var/lib/postgresql/data postgis/postgis:16-3.4
+        --tmpfs /var/lib/postgresql/data postgis/postgis:17-3.5
 
     $binding = docker port $container 5432/tcp
     if ($binding -notmatch '^127\.0\.0\.1:(\d+)$') {
@@ -45,15 +46,26 @@ try {
     docker exec -e "STAGING_DATABASE_URL=$($env:STAGING_DATABASE_URL)" $container `
         sh -c 'pg_dump --schema=public --no-owner --no-privileges -Fc "$STAGING_DATABASE_URL" -f /tmp/staging.dump'
 
-    docker exec $container psql -XAt -v ON_ERROR_STOP=1 -U postgres -d $targetDb `
-        -c 'CREATE EXTENSION IF NOT EXISTS postgis; CREATE EXTENSION IF NOT EXISTS "uuid-ossp"; CREATE EXTENSION IF NOT EXISTS pgcrypto;'
+    # The dump recreates the public schema, so start the target without one.
+    # Supabase keeps extensions in their own schema and on the default search_path.
+    docker exec $container psql -XAtq -v ON_ERROR_STOP=1 -U postgres -d $targetDb `
+        -c 'DROP SCHEMA public CASCADE;' `
+        -c 'CREATE SCHEMA IF NOT EXISTS extensions;' `
+        -c 'CREATE EXTENSION IF NOT EXISTS postgis WITH SCHEMA extensions;' `
+        -c 'CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions;' `
+        -c 'CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions;' `
+        -c "ALTER DATABASE $targetDb SET search_path = public, extensions;"
 
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    docker exec $container pg_restore --exit-on-error --no-owner --no-privileges --single-transaction `
-        -U postgres -d $targetDb /tmp/staging.dump
+    # Supabase dumps carry a vendor column option (pg_attver) that stock
+    # PostgreSQL rejects; strip it from the restore script.
+    docker exec $container pg_restore --no-owner --no-privileges -f /tmp/staging.sql /tmp/staging.dump
+    docker exec $container sed -i '/ SET (pg_attver=[0-9]*);$/d' /tmp/staging.sql
+    docker exec $container psql -X -q -v ON_ERROR_STOP=1 --single-transaction `
+        -U postgres -d $targetDb -o /dev/null -f /tmp/staging.sql
     $timer.Stop()
 
-    $postgis = docker exec $container psql -XAt -v ON_ERROR_STOP=1 -U postgres -d $targetDb -c 'SELECT PostGIS_Version()'
+    $postgis = docker exec $container psql -XAt -v ON_ERROR_STOP=1 -U postgres -d $targetDb -c 'SELECT extensions.postgis_version()'
     $migrations = docker exec $container psql -XAt -v ON_ERROR_STOP=1 -U postgres -d $targetDb -c 'SELECT count(*) FROM typeorm_migrations'
     $discrepancies = docker exec $container psql -XAt -v ON_ERROR_STOP=1 -U postgres -d $targetDb -c @"
 SELECT count(*)

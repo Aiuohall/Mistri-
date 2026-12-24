@@ -86,8 +86,8 @@ export async function requestPasswordReset(form: FormData) {
     redirect: 'error',
     signal: AbortSignal.timeout(10000),
   }).catch(() => null);
-  if (!response || response.status >= 500) redirect('/ops?mode=forgot&notice=unavailable');
-  if (response.status === 429) redirect('/ops?mode=forgot&notice=rate_limited');
+  if (response?.status === 429) redirect('/ops?mode=forgot&notice=rate_limited');
+  if (!response?.ok) redirect('/ops?mode=forgot&notice=reset_failed');
   redirect('/ops?notice=reset_sent');
 }
 
