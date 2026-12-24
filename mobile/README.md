@@ -65,7 +65,7 @@ No Mac is required to build or distribute the iOS app:
 
 Expo SDK 58, React Native, and Expo Router customer application with English and
 Bangla interfaces. Customers can sign in with email/password, add vehicles, request
-roadside help using foreground location, view requests, cancel open requests, and
+roadside help using foreground location, view requests, cancel requests that are not completed yet, and
 confirm cash payment after completion.
 
 ## Run locally

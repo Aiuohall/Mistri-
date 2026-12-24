@@ -59,7 +59,7 @@ npm run db:migrate --workspace=backend
   and PostGIS nearby-mechanic search.
 - **Phase 4:** Customer vehicle management and service requests with ownership checks,
   privacy-aware pickup details, atomic mechanic acceptance, server-controlled job
-  progression, customer cancellation while open, and cash-payment confirmation.
+  progression, customer cancellation until the work is completed, and cash-payment confirmation.
 
 - **Phase 5:** Expo customer app with English/Bangla interfaces, email session flow,
   customer-only access, vehicles, foreground-location requests, request details,
