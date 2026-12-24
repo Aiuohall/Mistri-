@@ -284,31 +284,64 @@ export function Field({ label, returnKeyType, ...props }: TextInputProps & { lab
   );
 }
 
-export function Screen({ children }: PropsWithChildren) {
+function useKeyboardVisible() {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setVisible(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setVisible(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+  return visible;
+}
+
+/**
+ * One page of the app. The header and footer stay put while the content scrolls.
+ * The page always shrinks to the space above the keyboard, so every button can
+ * be reached while typing. Android needs this too: it draws the app edge to edge
+ * and no longer resizes the window when the keyboard opens.
+ */
+export function Screen({
+  children,
+  header,
+  footer,
+  pageKey,
+}: PropsWithChildren<{ header?: ReactNode; footer?: ReactNode; pageKey?: string }>) {
   const insets = useContext(SafeAreaInsetsContext);
+  const keyboardVisible = useKeyboardVisible();
   const topInset = insets ? insets.top : Platform.OS === 'ios' ? 44 : 16;
+  const bottomInset = insets?.bottom ?? 0;
   const contentStyle = [
     styles.screen,
     {
-      paddingTop: 12,
-      paddingBottom: insets ? Math.max(insets.bottom + 24, 36) : 40,
+      paddingBottom: footer ? 24 : Math.max(bottomInset + 24, 36),
       paddingLeft: Math.max(16, (insets?.left ?? 0) + 12),
       paddingRight: Math.max(16, (insets?.right ?? 0) + 12),
     },
   ];
   return (
     <KeyboardAvoidingView
-      style={[styles.screenRoot, { paddingTop: topInset }]}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      style={[
+        styles.screenRoot,
+        { paddingTop: topInset, backgroundColor: header ? palette.surface : palette.bg },
+      ]}
+      behavior="padding"
     >
+      {header}
       <ScrollView
+        key={pageKey}
         style={styles.screenRoot}
         keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+        keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'none'}
         contentContainerStyle={contentStyle}
       >
         {children}
       </ScrollView>
+      {footer && !keyboardVisible && (
+        <View style={[styles.footer, { paddingBottom: Math.max(bottomInset, 8) }]}>{footer}</View>
+      )}
     </KeyboardAvoidingView>
   );
 }
@@ -740,12 +773,31 @@ export const styles = StyleSheet.create({
     gap: 12,
     borderWidth: 1,
     borderColor: palette.border,
-    borderRadius: 20,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.05,
-    shadowRadius: 12,
-    elevation: 2,
+    borderRadius: 14,
+  },
+  infoBox: {
+    flexDirection: 'row',
+    gap: 10,
+    backgroundColor: palette.accentSoft,
+    borderRadius: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+  },
+  infoBody: {
+    flex: 1,
+    gap: 8,
+  },
+  infoText: {
+    color: palette.primary,
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  footer: {
+    backgroundColor: palette.surface,
+    borderTopWidth: 1,
+    borderTopColor: palette.border,
+    paddingTop: 6,
+    paddingHorizontal: 6,
   },
   rowBetween: {
     flexDirection: 'row',
