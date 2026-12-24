@@ -95,6 +95,38 @@ const connection = process.env.MISTRI_PHASE8_TEST_DATABASE_URL;
   const complete = (id: string) =>
     jobs.transitionAsMechanic(mechanic, id, { action: Action.COMPLETE });
 
+  it('allows one unfinished request per vehicle even when two arrive together', async () => {
+    const vehicle = await addVehicle();
+    const results = await Promise.allSettled([requestFor(vehicle), requestFor(vehicle)]);
+    expect(results.map((r) => r.status).sort()).toEqual(['fulfilled', 'rejected']);
+    const refused = results.find((r) => r.status === 'rejected');
+    expect(refused).toMatchObject({ reason: { status: 409 } });
+    const created = results.find((r) => r.status === 'fulfilled');
+    if (created?.status !== 'fulfilled') throw new Error('Expected one request');
+    await expect(requestFor(await addVehicle())).resolves.toMatchObject({ status: 'open' });
+    await jobs.cancel(customer, created.value.id);
+    await expect(requestFor(vehicle)).resolves.toMatchObject({ status: 'open' });
+  });
+
+  it('releases the commission hold when the customer cancels work in progress', async () => {
+    const job = await arrivedJob();
+    await fund(100);
+    const quote = await settlement.propose(mechanic, job.id, 1000, 1);
+    await settlement.accept(customer, job.id, quote!.id);
+    await start(job.id);
+    expect(await settlement.wallet(mechanic)).toMatchObject({ balance: '100', reserved: '100' });
+    await expect(jobs.cancel(customer, job.id)).resolves.toMatchObject({ status: 'cancelled' });
+    expect(await settlement.wallet(mechanic)).toMatchObject({ balance: '100', reserved: '0' });
+    await expect(complete(job.id)).rejects.toMatchObject({ status: 409 });
+    expect(
+      await db.query(
+        'SELECT 1 FROM job_outbox WHERE request_id=$1 AND recipient_id=$2 AND notify ORDER BY id DESC LIMIT 1',
+        [job.id, mechanic],
+      ),
+    ).toHaveLength(1);
+    expect(await settlement.reconcile(admin)).toEqual([]);
+  });
+
   it('preserves the submitted transfer details and final operator decision', async () => {
     for (const status of ['approved', 'rejected'] as const) {
       const reference = randomUUID().replaceAll('-', '');
