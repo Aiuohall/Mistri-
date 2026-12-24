@@ -361,7 +361,11 @@ export function Mechanic({
             }
           }
         })
-        .catch(() => undefined);
+        .catch((e) => {
+          // The server refuses these once staff reject or suspend the account.
+          if (!active || !(e instanceof ApiError) || e.status < 400 || e.status >= 500) return;
+          void loadAll().catch(() => undefined);
+        });
     };
     const timer = setInterval(poll, 5_000);
     return () => {
@@ -369,6 +373,31 @@ export function Mechanic({
       clearInterval(timer);
     };
   }, [api, profile?.isOnline]);
+
+  useEffect(() => {
+    // Staff can decide while the app is open, so pick up the result without a manual refresh.
+    const reload = () => void loadAll().catch(() => undefined);
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') reload();
+    });
+    const timer =
+      profile?.verification === 'pending'
+        ? setInterval(() => {
+            if (AppState.currentState !== 'background') reload();
+          }, 20_000)
+        : null;
+    return () => {
+      subscription.remove();
+      if (timer) clearInterval(timer);
+    };
+  }, [api, profile?.verification]);
+
+  useEffect(() => {
+    if (profile?.isOnline !== false || !bgRunning) return;
+    void stopMechanicBackgroundLocation()
+      .then(() => setBgRunning(false))
+      .catch(() => undefined);
+  }, [bgRunning, profile?.isOnline]);
 
   useEffect(() => {
     if (!profile?.isOnline || !livePosition) return;
