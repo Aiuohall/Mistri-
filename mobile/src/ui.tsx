@@ -537,17 +537,21 @@ export function JobProgressStepper({
           return (
             <View key={step} style={styles.stepperItem}>
               <View style={styles.stepperDotRow}>
-                {index > 0 && (
-                  <View
-                    style={[styles.stepperLine, index <= activeIndex && styles.stepperLineActive]}
-                  />
-                )}
+                <View
+                  style={[
+                    styles.stepperLine,
+                    done && styles.stepperLineActive,
+                    index === 0 && styles.stepperLineHidden,
+                  ]}
+                />
                 <View style={[styles.stepperDot, done && styles.stepperDotActive]} />
-                {index < STEP_ORDER.length - 1 && (
-                  <View
-                    style={[styles.stepperLine, index < activeIndex && styles.stepperLineActive]}
-                  />
-                )}
+                <View
+                  style={[
+                    styles.stepperLine,
+                    index < activeIndex && styles.stepperLineActive,
+                    index === STEP_ORDER.length - 1 && styles.stepperLineHidden,
+                  ]}
+                />
               </View>
               <Text
                 numberOfLines={1}
@@ -900,8 +904,11 @@ export const styles = StyleSheet.create({
   stepperLineActive: {
     backgroundColor: palette.accent,
   },
+  stepperLineHidden: {
+    opacity: 0,
+  },
   stepperLabel: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '600',
     color: palette.textMuted,
     textAlign: 'center',
