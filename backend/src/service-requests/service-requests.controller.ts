@@ -67,7 +67,9 @@ export class ServiceRequestsController {
   @Get('available')
   @Roles(UserRole.MECHANIC)
   @UseGuards(RolesGuard)
-  @ApiOperation({ summary: 'List unassigned requests without their exact pickup coordinates' })
+  @ApiOperation({
+    summary: 'List nearby unassigned requests without their exact pickup coordinates',
+  })
   @ApiOkResponse({ type: AvailableServiceRequestResponse, isArray: true })
   listAvailable(
     @CurrentAuthUser() identity: AuthenticatedIdentity,
