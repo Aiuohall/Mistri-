@@ -338,9 +338,15 @@ const connection = process.env.MISTRI_PHASE9_TEST_DATABASE_URL;
         fullName: 'Rejected Mechanic',
         phone: '+8801700000099',
         cityArea: 'Dhaka',
+        acceptedTermsVersion: '2026-12-26',
         ...details,
       } as never,
     );
+    const [agreed] = await db.query(
+      'SELECT terms_version,terms_accepted_at FROM users WHERE id=$1',
+      [rejected],
+    );
+    expect(agreed).toEqual({ terms_version: '2026-12-26', terms_accepted_at: expect.any(Date) });
     expect(await stored()).toEqual({ verification: 'pending', version: 4 });
     expect((await request(staff, path, cmd('verify', 4))).status).toBe(201);
     // Saving again must not disturb an approved mechanic.
