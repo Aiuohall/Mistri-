@@ -52,9 +52,12 @@ describe('UsersService onboarding & profile', () => {
         fullName: 'Tanvir Ahmed',
         phone: '+8801711000001',
         cityArea: 'Dhanmondi, Dhaka',
+        acceptedTermsVersion: '2026-12-26',
       },
     );
 
+    expect(result.termsVersion).toBe('2026-12-26');
+    expect(result.termsAcceptedAt).toBeInstanceOf(Date);
     expect(result.role).toBe(UserRole.CUSTOMER);
     expect(result.onboardingCompleted).toBe(true);
     expect(result.fullName).toBe('Tanvir Ahmed');

@@ -120,6 +120,10 @@ export class UsersService {
       user.phone = dto.phone;
       user.cityArea = dto.cityArea;
       user.onboardingCompleted = true;
+      if (dto.acceptedTermsVersion && dto.acceptedTermsVersion !== user.termsVersion) {
+        user.termsVersion = dto.acceptedTermsVersion;
+        user.termsAcceptedAt = new Date();
+      }
       const savedUser = await manager.save(User, user);
 
       if (dto.role === UserRole.MECHANIC) {
