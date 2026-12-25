@@ -376,6 +376,14 @@ export const english = {
   'customer.cancel_open_detail': 'Mechanics will no longer see it.',
   'customer.cancel_accepted_detail':
     'A mechanic has already accepted this job. They will be told that you cancelled.',
+  'customer.cancel_reason_question': 'Why are you cancelling?',
+  'customer.cancel_reason_mechanic_asked': 'The mechanic asked me to cancel',
+  'customer.cancel_reason_taking_too_long': 'It is taking too long',
+  'customer.cancel_reason_price_too_high': 'The price is too high',
+  'customer.cancel_reason_no_longer_needed': 'I no longer need help',
+  'customer.cancel_reason_other': 'Another reason',
+  'customer.cancel_review_notice':
+    'The mechanic has already arrived, so our support team may call you both about this.',
   'customer.keep_request': 'Keep it',
   'customer.request_changed':
     'This request changed before we could save that. Here is the latest status.',
@@ -762,6 +770,14 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'customer.cancel_open_detail': 'মিস্ত্রিরা এটি আর দেখতে পাবেন না।',
   'customer.cancel_accepted_detail':
     'একজন মিস্ত্রি কাজটি গ্রহণ করেছেন। আপনি বাতিল করেছেন, তা তাঁকে জানানো হবে।',
+  'customer.cancel_reason_question': 'কেন বাতিল করছেন?',
+  'customer.cancel_reason_mechanic_asked': 'মিস্ত্রি বাতিল করতে বলেছেন',
+  'customer.cancel_reason_taking_too_long': 'বেশি সময় লাগছে',
+  'customer.cancel_reason_price_too_high': 'দাম বেশি',
+  'customer.cancel_reason_no_longer_needed': 'আর সাহায্য লাগবে না',
+  'customer.cancel_reason_other': 'অন্য কারণ',
+  'customer.cancel_review_notice':
+    'মিস্ত্রি ইতিমধ্যে পৌঁছেছেন, তাই আমাদের সহায়তা দল এ বিষয়ে আপনাদের দুজনকেই ফোন করতে পারে।',
   'customer.keep_request': 'রেখে দিন',
   'customer.request_changed': 'সংরক্ষণের আগেই অনুরোধটির অবস্থা বদলে গেছে। সর্বশেষ অবস্থা দেখানো হলো।',
   'profile.photo_add': 'প্রোফাইল ছবি দিন',
