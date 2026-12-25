@@ -33,6 +33,9 @@ import { VehiclesModule } from './vehicles/vehicles.module';
         type: 'postgres' as const,
         url: config.getOrThrow<string>('DATABASE_URL'),
         ssl: config.getOrThrow<boolean>('DATABASE_SSL') ? { rejectUnauthorized: false } : false,
+        // Reconnecting to a distant database takes about a second, so keep connections open.
+        // Six leaves room for old and new servers side by side while a release starts.
+        extra: { max: 6, idleTimeoutMillis: 10 * 60 * 1000, keepAlive: true },
         autoLoadEntities: true,
         synchronize: false,
       }),
