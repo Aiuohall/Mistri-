@@ -6,6 +6,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AuthModule } from './auth/auth.module';
 import type { EnvironmentVariables } from './config/environment.validation';
 import { AppVersionController } from './health/app-version.controller';
+import { CleanupService } from './database/cleanup.service';
 import { HealthController } from './health/health.controller';
 import { OperationsController } from './operations/operations.controller';
 import { OperationsService } from './operations/operations.service';
@@ -32,6 +33,9 @@ import { VehiclesModule } from './vehicles/vehicles.module';
         type: 'postgres' as const,
         url: config.getOrThrow<string>('DATABASE_URL'),
         ssl: config.getOrThrow<boolean>('DATABASE_SSL') ? { rejectUnauthorized: false } : false,
+        // Reconnecting to a distant database takes about a second, so keep connections open.
+        // Six leaves room for old and new servers side by side while a release starts.
+        extra: { max: 6, idleTimeoutMillis: 10 * 60 * 1000, keepAlive: true },
         autoLoadEntities: true,
         synchronize: false,
       }),
@@ -45,6 +49,7 @@ import { VehiclesModule } from './vehicles/vehicles.module';
   ],
   controllers: [HealthController, AppVersionController, SettlementController, OperationsController],
   providers: [
+    CleanupService,
     OperationsService,
     SettlementService,
     { provide: TopupProvider, useClass: ManualBkashProvider },

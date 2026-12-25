@@ -1,16 +1,20 @@
 import {
   BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import type { DataSource, EntityManager } from 'typeorm';
+import { JobEventsGateway } from '../job-engagement/job-events.gateway';
 import { checkStaff, staffScopes, type StaffScope } from './staff-access';
 
 export const mechanicStates = ['legacy', 'pending', 'verified', 'rejected', 'suspended'];
 export const caseStates = ['open', 'resolved', 'dismissed', 'hidden'];
 export const profileStates = ['pending', 'approved', 'rejected'];
+export const accountStates = ['all', 'banned', 'penalty'];
 export const commands = [
   'verify',
   'reject',
@@ -22,6 +26,11 @@ export const commands = [
   'hide',
   'approve-profile',
   'reject-profile',
+  'ban',
+  'unban',
+  'penalty',
+  'penalty-paid',
+  'penalty-waive',
 ] as const;
 type Command = (typeof commands)[number];
 export interface Decision {
@@ -29,6 +38,7 @@ export interface Decision {
   commandId: string;
   version: number;
   reason: string;
+  amount?: number;
 }
 
 /** How long a customer has to request help again before a cancellation looks like a bypass. */
@@ -41,42 +51,24 @@ export function page<T extends { id: string }>(rows: T[]) {
 
 @Injectable()
 export class OperationsService {
-  constructor(@InjectDataSource() private readonly db: DataSource) {}
+  constructor(
+    @InjectDataSource() private readonly db: DataSource,
+    @Optional() @Inject(JobEventsGateway) private readonly gateway?: JobEventsGateway,
+  ) {}
 
   async alerts(actor: string) {
-    return this.db.transaction(async (tx) => {
-      const scopes = await staffScopes(tx, actor);
-      let openReviews = 0;
-      let openDisputes = 0;
-      let openCancellations = 0;
-      let pendingMechanics = 0;
-      let pendingProfiles = 0;
-      if (scopes.includes('support')) {
-        const [counts] = await tx.query<
-          Array<{ open_reviews: number; open_disputes: number; open_cancellations: number }>
-        >(
-          `SELECT
-             count(*) FILTER (WHERE kind = 'review' AND status = 'open')::int AS open_reviews,
-             count(*) FILTER (WHERE kind = 'dispute' AND status = 'open')::int AS open_disputes,
-             count(*) FILTER (WHERE kind = 'cancellation' AND status = 'open')::int AS open_cancellations
-           FROM operations_cases`,
-        );
-        openReviews = counts?.open_reviews ?? 0;
-        openDisputes = counts?.open_disputes ?? 0;
-        openCancellations = counts?.open_cancellations ?? 0;
-        const [profiles] = await tx.query<Array<{ pending: number }>>(
-          "SELECT count(*)::int AS pending FROM profile_change_requests WHERE status = 'pending'",
-        );
-        pendingProfiles = profiles?.pending ?? 0;
-      }
-      if (scopes.includes('verification')) {
-        const [counts] = await tx.query<Array<{ pending_mechanics: number }>>(
-          "SELECT count(*)::int AS pending_mechanics FROM mechanics WHERE verification = 'pending'",
-        );
-        pendingMechanics = counts?.pending_mechanics ?? 0;
-      }
-      return { openReviews, openDisputes, openCancellations, pendingMechanics, pendingProfiles };
-    });
+    const scopes = await staffScopes(this.db.manager, actor);
+    const [counts] = await this.db.query<Record<string, number>[]>(
+      `SELECT c.reviews AS "openReviews",c.disputes AS "openDisputes",c.cancellations AS "openCancellations",
+         (SELECT count(*)::int FROM mechanics WHERE $2 AND verification='pending') AS "pendingMechanics",
+         (SELECT count(*)::int FROM profile_change_requests WHERE $1 AND status='pending') AS "pendingProfiles"
+       FROM (SELECT count(*) FILTER (WHERE kind='review')::int AS reviews,
+           count(*) FILTER (WHERE kind='dispute')::int AS disputes,
+           count(*) FILTER (WHERE kind='cancellation')::int AS cancellations
+         FROM operations_cases WHERE $1 AND status='open') c`,
+      [scopes.includes('support'), scopes.includes('verification')],
+    );
+    return counts;
   }
 
   async queue(
@@ -130,7 +122,7 @@ export class OperationsService {
         return page(
           await tx.query<{ id: string }[]>(
             `SELECT c.id,c.request_id,c.status,c.reason AS title,0 AS version,NULL AS detail,
-          s.service_type,s.cancelled_from,s.cancel_reason,s.accepted_at,s.cancelled_at,
+          s.customer_id,s.mechanic_id,s.service_type,s.cancelled_from,s.cancel_reason,s.accepted_at,s.cancelled_at,
           v.label AS vehicle,v.registration_number,
           cu.full_name AS customer_name,cu.phone AS customer_phone,
           m.display_name AS mechanic_name,mu.phone AS mechanic_phone,
@@ -158,12 +150,46 @@ export class OperationsService {
         );
       return page(
         await tx.query<{ id: string }[]>(
-          `SELECT c.id,c.request_id,c.status,c.reason AS title,0 AS version,
+          `SELECT c.id,c.request_id,c.status,c.reason AS title,0 AS version,s.customer_id,s.mechanic_id,
           CASE WHEN c.kind='review' THEN concat(r.rating,'/5 · ',r.comment) END AS detail,
           (SELECT reason FROM operations_audit WHERE subject_id=c.id AND scope='support' ORDER BY id DESC LIMIT 1) AS last_reason
-          FROM operations_cases c LEFT JOIN job_reviews r ON c.kind='review' AND r.request_id=c.request_id
+          FROM operations_cases c JOIN service_requests s ON s.id=c.request_id
+          LEFT JOIN job_reviews r ON c.kind='review' AND r.request_id=c.request_id
           WHERE c.kind=$1 AND c.status=$2 AND ($3::uuid IS NULL OR c.id>$3) ORDER BY c.id LIMIT 26`,
           [queue === 'disputes' ? 'dispute' : 'review', status, after ?? null],
+        ),
+      );
+    });
+  }
+
+  /** Customers and mechanics, for finding someone and acting on a violation. */
+  accounts(actor: string, status: string, search?: string, after?: string) {
+    if (!accountStates.includes(status)) throw new BadRequestException('Unknown status.');
+    return this.db.transaction(async (tx) => {
+      await checkStaff(tx, actor, 'support', 'accounts');
+      return page(
+        await tx.query<{ id: string }[]>(
+          `SELECT u.id,coalesce(u.full_name,m.display_name,u.email,'Unnamed account') AS title,
+          CASE WHEN u.banned_at IS NULL THEN 'active' ELSE 'banned' END AS status,0 AS version,
+          concat_ws(' · ',initcap(u.role::text),nullif(m.display_name,''),u.phone,u.email,u.city_area) AS detail,
+          u.banned_at,u.ban_reason,
+          (SELECT count(*)::int FROM operations_cases c JOIN service_requests s ON s.id=c.request_id
+            WHERE c.kind='cancellation' AND c.status<>'dismissed'
+              AND (s.customer_id=u.id OR s.mechanic_id=u.id)) AS flags,
+          (SELECT coalesce(json_agg(json_build_object('id',p.id,'amount',p.amount,'reason',p.reason,
+            'status',p.status,'created_at',p.created_at) ORDER BY p.created_at DESC),'[]'::json)
+            FROM account_penalties p WHERE p.user_id=u.id) AS penalties
+          FROM users u LEFT JOIN mechanics m ON m.user_id=u.id
+          WHERE u.role<>'admin' AND ($2::uuid IS NULL OR u.id>$2)
+            AND CASE $1 WHEN 'banned' THEN u.banned_at IS NOT NULL
+              WHEN 'penalty' THEN EXISTS(SELECT 1 FROM account_penalties p WHERE p.user_id=u.id AND p.status='due')
+              ELSE true END
+            AND ($3::text IS NULL OR u.id::text=lower($3)
+              OR position(lower($3) IN lower(concat_ws(' ',u.full_name,m.display_name,u.email)))>0
+              OR ($3 ~ '^[+0-9 ()-]{6,}$' AND position(
+                right(regexp_replace($3,'\\D','','g'),10) IN regexp_replace(u.phone,'\\D','','g'))>0))
+          ORDER BY u.id LIMIT 26`,
+          [status, after ?? null, search || null],
         ),
       );
     });
@@ -186,8 +212,13 @@ export class OperationsService {
   async decide(actor: string, id: string, dto: Decision) {
     const verification = ['verify', 'reject', 'suspend'].includes(dto.action);
     const scope = verification ? 'verification' : 'support';
-    const reason = dto.reason.trim();
-    return this.db.transaction(async (tx) => {
+    if ((dto.action === 'penalty') !== (dto.amount !== undefined))
+      throw new BadRequestException('Enter an amount for a penalty only.');
+    const given = dto.reason.trim();
+    // The history cannot be edited, so it is also the lasting record of the amount.
+    const reason =
+      dto.amount === undefined ? given : `BDT ${(dto.amount / 100).toFixed(2)} · ${given}`;
+    const result = await this.db.transaction(async (tx) => {
       await checkStaff(tx, actor, scope);
       await tx.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [dto.commandId]);
       const [prior] = await tx.query<
@@ -214,6 +245,10 @@ export class OperationsService {
         return { action: dto.action };
       }
       if (verification) await this.verify(tx, id, dto);
+      else if (dto.action === 'ban' || dto.action === 'unban' || dto.action === 'penalty')
+        await this.enforce(tx, id, dto.action, given, dto.amount);
+      else if (dto.action === 'penalty-paid' || dto.action === 'penalty-waive')
+        await this.closePenalty(tx, id, dto.action === 'penalty-paid' ? 'paid' : 'waived');
       else if (dto.action === 'approve-profile' || dto.action === 'reject-profile')
         await this.decideProfile(tx, id, dto.action === 'approve-profile');
       else if (dto.action === 'open-dispute' || dto.action === 'report-review') {
@@ -241,6 +276,71 @@ export class OperationsService {
       );
       return { action: dto.action };
     });
+    if (dto.action === 'ban') this.gateway?.disconnectUser(id);
+    return result;
+  }
+
+  private async enforce(
+    tx: EntityManager,
+    id: string,
+    action: 'ban' | 'unban' | 'penalty',
+    reason: string,
+    amount?: number,
+  ) {
+    const [account] = await tx.query<{ role: string; banned: boolean }[]>(
+      'SELECT role,banned_at IS NOT NULL AS banned FROM users WHERE id=$1 FOR UPDATE',
+      [id],
+    );
+    if (!account) throw new NotFoundException('Account not found.');
+    if (account.role === 'admin')
+      throw new ConflictException('Staff accounts cannot be banned or penalised here.');
+    if (action === 'penalty') {
+      await tx.query('INSERT INTO account_penalties(user_id,amount,reason) VALUES($1,$2,$3)', [
+        id,
+        amount,
+        reason,
+      ]);
+      return;
+    }
+    if (account.banned === (action === 'ban')) throw new ConflictException('Refresh the account.');
+    if (action === 'unban') {
+      await tx.query(
+        'UPDATE users SET banned_at=NULL,ban_reason=NULL,updated_at=now() WHERE id=$1',
+        [id],
+      );
+      return;
+    }
+    await tx.query('UPDATE users SET banned_at=now(),ban_reason=$2,updated_at=now() WHERE id=$1', [
+      id,
+      reason,
+    ]);
+    await tx.query(
+      `UPDATE mechanics SET is_online=false,current_location=NULL,location_updated_at=NULL,updated_at=now()
+       WHERE user_id=$1`,
+      [id],
+    );
+    await tx.query('DELETE FROM push_installations WHERE user_id=$1', [id]);
+    // Nobody should be left waiting for, or travelling to, a banned account.
+    await tx.query(
+      `WITH stopped AS (
+         UPDATE service_requests SET status='cancelled',cancelled_from=status::text,
+           cancelled_at=now(),updated_at=now()
+         WHERE (customer_id=$1 OR mechanic_id=$1)
+           AND status IN ('open','assigned','en_route','arrived','in_progress')
+         RETURNING id,customer_id,mechanic_id
+       ) INSERT INTO job_outbox(request_id,recipient_id,kind,notify)
+         SELECT id,customer_id,'status',true FROM stopped WHERE mechanic_id=$1`,
+      [id],
+    );
+  }
+
+  private async closePenalty(tx: EntityManager, id: string, status: 'paid' | 'waived') {
+    const closed = await tx.query<{ id: string }[]>(
+      `WITH closed AS (UPDATE account_penalties SET status=$2,closed_at=now()
+        WHERE id=$1 AND status='due' RETURNING id) SELECT id FROM closed`,
+      [id, status],
+    );
+    if (!closed.length) throw new ConflictException('Refresh the account.');
   }
 
   private async verify(tx: EntityManager, id: string, dto: Decision) {

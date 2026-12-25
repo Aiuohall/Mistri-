@@ -18,10 +18,19 @@ export async function checkStaff(
   scope: StaffScope,
   read?: string,
 ) {
-  if (!(await staffScopes(tx, actor)).includes(scope)) throw new ForbiddenException();
-  if (read)
-    await tx.query(
-      "INSERT INTO operations_audit(scope,actor_id,action,reason) VALUES($1,$2,$3,'Staff queue access')",
-      [scope, actor, 'read.' + read],
-    );
+  if (!read) {
+    if (!(await staffScopes(tx, actor)).includes(scope)) throw new ForbiddenException();
+    return;
+  }
+  // Checked and logged in one statement, because every round trip to the database is slow.
+  const [staff] = await tx.query<{ allowed: boolean }[]>(
+    `WITH staff AS (
+       SELECT id,$2=ANY(staff_scopes) AS allowed FROM users WHERE id=$1 AND role='admin' FOR SHARE
+     ), logged AS (
+       INSERT INTO operations_audit(scope,actor_id,action,reason)
+       SELECT $2,id,$3,'Staff queue access' FROM staff WHERE allowed
+     ) SELECT allowed FROM staff`,
+    [actor, scope, 'read.' + read],
+  );
+  if (!staff?.allowed) throw new ForbiddenException();
 }

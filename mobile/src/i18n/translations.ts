@@ -334,6 +334,16 @@ export const english = {
     'This permanently removes your Mistri profile and login account. You cannot sign in again without creating a new account.',
   'profile.delete_confirm_yes': 'Yes, delete permanently',
   'profile.delete_cancel': 'Cancel',
+  'profile.delete_under_review':
+    'Support is still reviewing a job or penalty on your account. You can delete it once that is closed.',
+  'account.banned_title': 'Your account is banned',
+  'account.banned_body':
+    'You cannot use Mistri with this account because of a violation of the Terms and Conditions. If you think this is a mistake, tell our support team.',
+  'account.banned_reason': 'Reason',
+  'account.penalty_due': 'Penalty due:',
+  'account.penalty_help': 'Our support team will tell you how to pay or explain your side.',
+  'onboarding.details_banned':
+    'This phone number or ID belongs to a banned account, so it cannot be used again.',
   'profile.delete_active_job': 'Finish or cancel your active job before deleting your account.',
   'profile.delete_failed': 'Could not delete your account right now. Please try again.',
   'account.account_deleted_notice':
@@ -733,6 +743,16 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
     'এতে আপনার মিস্ত্রি প্রোফাইল ও লগইন তথ্য স্থায়ীভাবে মুছে যাবে। নতুন অ্যাকাউন্ট তৈরি ছাড়া আর লগইন করা যাবে না।',
   'profile.delete_confirm_yes': 'হ্যাঁ, স্থায়ীভাবে মুছুন',
   'profile.delete_cancel': 'বাতিল',
+  'profile.delete_under_review':
+    'সহায়তা দল এখনও আপনার একটি কাজ বা জরিমানা পর্যালোচনা করছে। সেটি শেষ হলে অ্যাকাউন্ট মুছতে পারবেন।',
+  'account.banned_title': 'আপনার অ্যাকাউন্ট নিষিদ্ধ করা হয়েছে',
+  'account.banned_body':
+    'শর্তাবলি ভঙ্গের কারণে এই অ্যাকাউন্ট দিয়ে মিস্ত্রি ব্যবহার করা যাবে না। এটি ভুল মনে হলে আমাদের সহায়তা দলকে জানান।',
+  'account.banned_reason': 'কারণ',
+  'account.penalty_due': 'বকেয়া জরিমানা:',
+  'account.penalty_help': 'কীভাবে পরিশোধ করবেন বা নিজের কথা জানাবেন, তা সহায়তা দল জানাবে।',
+  'onboarding.details_banned':
+    'এই ফোন নম্বর বা পরিচয়পত্র একটি নিষিদ্ধ অ্যাকাউন্টের, তাই এটি আবার ব্যবহার করা যাবে না।',
   'profile.delete_active_job': 'অ্যাকাউন্ট মোছার আগে আপনার চলমান কাজটি সম্পন্ন বা বাতিল করুন।',
   'profile.delete_failed': 'এই মুহূর্তে অ্যাকাউন্ট মুছে ফেলা যায়নি। আবার চেষ্টা করুন।',
   'account.account_deleted_notice':

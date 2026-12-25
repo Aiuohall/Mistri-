@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { formatAuditAction, formatDhakaTime } from './audit-pdf';
-import { apiRequest } from './session';
+import { FilterForm, NavLink } from './console-client';
+import { apiGet, readPage } from './session';
 import { recordDecision } from './actions';
 
 export const queues = {
@@ -8,6 +9,11 @@ export const queues = {
     title: 'Mechanic verification',
     scope: 'verification',
     statuses: ['pending', 'legacy', 'verified', 'rejected', 'suspended'],
+  },
+  accounts: {
+    title: 'Bans and penalties',
+    scope: 'support',
+    statuses: ['all', 'banned', 'penalty'],
   },
   jobs: { title: 'Service requests', scope: 'support' },
   disputes: { title: 'Disputes', scope: 'support', statuses: ['open', 'resolved'] },
@@ -25,7 +31,7 @@ export const queues = {
   transfers: { title: 'Wallet top-ups', scope: 'finance' },
 } as const;
 export type QueueName = keyof typeof queues;
-type CaseQueue = 'mechanics' | 'disputes' | 'cancellations' | 'reports' | 'profiles';
+type CaseQueue = 'mechanics' | 'accounts' | 'disputes' | 'cancellations' | 'reports' | 'profiles';
 type Item = {
   id: string;
   title: string;
@@ -35,7 +41,20 @@ type Item = {
   request_id?: string;
   user_id?: string;
   last_reason?: string;
+  customer_id?: string;
+  mechanic_id?: string | null;
+  banned_at?: string | null;
+  ban_reason?: string | null;
+  flags?: number;
+  penalties?: Penalty[];
 } & Partial<Cancellation>;
+type Penalty = {
+  id: string;
+  amount: number;
+  reason: string;
+  status: 'due' | 'paid' | 'waived';
+  created_at: string;
+};
 type Cancellation = {
   service_type: string;
   cancelled_from: string | null;
@@ -178,7 +197,133 @@ export function DecisionForm({
     </details>
   );
 }
+const taka = new Intl.NumberFormat('en-BD', { style: 'currency', currency: 'BDT' });
+/** One form per action, so that a ban can never be picked by mistake from a list. */
+function AccountAction({
+  id,
+  account,
+  action,
+  title,
+  hint,
+}: {
+  id: string;
+  account: string;
+  action: string;
+  title: string;
+  hint: string;
+}) {
+  return (
+    <details>
+      <summary>{title}</summary>
+      <form action={recordDecision} className="review">
+        <input type="hidden" name="id" value={id} />
+        <input type="hidden" name="account" value={account} />
+        <input type="hidden" name="version" value={0} />
+        <input type="hidden" name="view" value="accounts" />
+        <input type="hidden" name="action" value={action} />
+        <input type="hidden" name="commandId" value={randomUUID()} />
+        <p>{hint}</p>
+        {action === 'penalty' && (
+          <label>
+            Amount in taka
+            <input name="amount" type="number" min={1} max={100000} step="0.01" required />
+          </label>
+        )}
+        <label>
+          {action === 'ban' || action === 'penalty' ? 'Reason (the user will see this)' : 'Reason'}
+          <textarea name="reason" rows={2} maxLength={500} required />
+        </label>
+        <button>{title}</button>
+      </form>
+    </details>
+  );
+}
+function AccountDetails({ item }: { item: Item }) {
+  const banned = item.status === 'banned';
+  return (
+    <>
+      {banned && (
+        <p>
+          <strong>Banned {item.banned_at && formatDhakaTime(item.banned_at)}</strong> ·{' '}
+          {item.ban_reason}
+        </p>
+      )}
+      {!!item.flags && <p>Flagged cancellations: {item.flags}</p>}
+      {item.penalties?.map((penalty) => (
+        <div key={penalty.id}>
+          <p>
+            <strong>
+              Penalty {taka.format(penalty.amount / 100)} · {penalty.status}
+            </strong>{' '}
+            · {formatDhakaTime(penalty.created_at)} · {penalty.reason}
+          </p>
+          {penalty.status === 'due' && (
+            <>
+              <AccountAction
+                id={penalty.id}
+                account={item.id}
+                action="penalty-paid"
+                title="Mark as paid"
+                hint="Record how and when the money was received."
+              />
+              <AccountAction
+                id={penalty.id}
+                account={item.id}
+                action="penalty-waive"
+                title="Waive penalty"
+                hint="The user no longer has to pay this penalty."
+              />
+            </>
+          )}
+        </div>
+      ))}
+      <AccountAction
+        id={item.id}
+        account={item.id}
+        action="penalty"
+        title="Add penalty"
+        hint="The app shows the amount and reason until you mark it as paid or waived. No money is taken automatically."
+      />
+      {banned ? (
+        <AccountAction
+          id={item.id}
+          account={item.id}
+          action="unban"
+          title="Lift ban"
+          hint="The user can use Mistri again straight away."
+        />
+      ) : (
+        <AccountAction
+          id={item.id}
+          account={item.id}
+          action="ban"
+          title="Ban account"
+          hint="This blocks the account until staff lift the ban, and cancels any unfinished jobs. Check the evidence and hear the user first, unless someone is in danger."
+        />
+      )}
+    </>
+  );
+}
+function AccountLinks({ item }: { item: Item }) {
+  const people = [
+    { label: 'Customer account', id: item.customer_id },
+    { label: 'Mechanic account', id: item.mechanic_id },
+  ].filter((person) => person.id);
+  if (!people.length) return null;
+  return (
+    <p>
+      Ban or penalty:{' '}
+      {people.map((person, index) => (
+        <span key={person.label}>
+          {index > 0 && ' · '}
+          <NavLink href={'/ops?view=accounts&q=' + person.id}>{person.label}</NavLink>
+        </span>
+      ))}
+    </p>
+  );
+}
 function actionsFor(view: CaseQueue, status: string) {
+  if (view === 'accounts') return [];
   if (view === 'mechanics') {
     if (status === 'verified') return ['suspend'];
     if (status === 'legacy') return ['verify', 'reject', 'suspend'];
@@ -191,44 +336,58 @@ function actionsFor(view: CaseQueue, status: string) {
   if (view === 'cancellations') return ['resolve', 'dismiss'];
   return view === 'disputes' ? ['resolve'] : ['hide', 'dismiss'];
 }
+export function staffQueuePath(view: CaseQueue, status?: string, after?: string, search?: string) {
+  const { statuses } = queues[view];
+  const selected = status && statuses.some((s) => s === status) ? status : statuses[0];
+  const q = view === 'accounts' ? search : undefined;
+  const query = new URLSearchParams({ status: selected, ...(q ? { q } : {}) });
+  if (after) query.set('after', after);
+  return { selected, q, path: '/operations/' + view + '?' + query };
+}
 export async function StaffQueue({
   token,
   view,
   status,
   after,
+  search,
 }: {
   token: string;
   view: CaseQueue;
   status?: string;
   after?: string;
+  search?: string;
 }) {
   const { title, statuses } = queues[view];
-  const selected = status && statuses.some((s) => s === status) ? status : statuses[0];
-  const base = '/ops?' + new URLSearchParams({ view, status: selected });
-  const query = new URLSearchParams({ status: selected });
-  if (after) query.set('after', after);
-  const response = await apiRequest(token, '/operations/' + view + '?' + query).catch(() => null);
-  const data: { items: Item[]; next: string | null } | null = response?.ok
-    ? await response.json()
-    : null;
+  const { selected, q, path } = staffQueuePath(view, status, after, search);
+  const base = '/ops?' + new URLSearchParams({ view, status: selected, ...(q ? { q } : {}) });
+  const { data: body } = await apiGet(token, path);
+  const data = readPage<Item>(body);
   return (
     <section>
       <div className="heading">
         <h1>{title}</h1>
-        <a href={base}>Refresh</a>
+        <NavLink href={base}>Refresh</NavLink>
       </div>
-      <form action="/ops" className="filters" method="get">
+      <FilterForm>
         <input type="hidden" name="view" value={view} />
         <label>
           Status
           <select key={selected} name="status" defaultValue={selected}>
             {statuses.map((s) => (
-              <option key={s}>{s}</option>
+              <option key={s} value={s}>
+                {s === 'penalty' ? 'penalty due' : s}
+              </option>
             ))}
           </select>
         </label>
+        {view === 'accounts' && (
+          <label>
+            Name, phone, email or account ID
+            <input key={q} name="q" type="search" maxLength={120} defaultValue={q} />
+          </label>
+        )}
         <button className="secondary">Apply filter</button>
-      </form>
+      </FilterForm>
       {!data ? (
         <p role="alert">Unable to load the queue. Check your staff access and refresh.</p>
       ) : !data.items.length ? (
@@ -243,12 +402,16 @@ export async function StaffQueue({
               </div>
               {item.detail && <p>{item.detail}</p>}
               <CancellationDetails item={item} />
+              {view === 'accounts' && <AccountDetails item={item} />}
+              <AccountLinks
+                item={view === 'mechanics' ? { ...item, mechanic_id: item.id } : item}
+              />
               <div className="meta">
                 {item.request_id
                   ? 'Request ' + item.request_id
                   : item.user_id
                     ? 'Account ' + item.user_id
-                    : 'Mechanic ' + item.id}
+                    : (view === 'accounts' ? 'Account ' : 'Mechanic ') + item.id}
               </div>
               {item.last_reason && <p>Latest decision · {item.last_reason}</p>}
               <DecisionForm
@@ -262,8 +425,8 @@ export async function StaffQueue({
         </ul>
       )}
       <nav className="paging" aria-label="Queue pages">
-        {after && <a href={base}>First page</a>}
-        {data?.next && <a href={base + '&after=' + data.next}>Next 25 →</a>}
+        {after && <NavLink href={base}>First page</NavLink>}
+        {data?.next && <NavLink href={base + '&after=' + data.next}>Next 25 →</NavLink>}
       </nav>
     </section>
   );
@@ -291,8 +454,8 @@ export async function Audit({
   const selected = scope && scopes.includes(scope) ? scope : scopes[0];
   const query = new URLSearchParams({ scope: selected });
   if (before) query.set('before', before);
-  const res = await apiRequest(token, '/operations/audit?' + query).catch(() => null);
-  const data: { items: Event[]; next: string | null } | null = res?.ok ? await res.json() : null;
+  const res = await apiGet(token, '/operations/audit?' + query);
+  const data = readPage<Event>(res.data);
   const exportQuery = new URLSearchParams(query);
   if (data?.items.length) exportQuery.set('ids', data.items.map((event) => event.id).join(','));
   const pdfExportQuery = new URLSearchParams(exportQuery);
@@ -312,18 +475,18 @@ export async function Audit({
           </div>
         )}
       </div>
-      <form action="/ops" method="get" className="filters">
+      <FilterForm>
         <input name="view" type="hidden" value="audit" />
         <label>
           Permission
-          <select name="scope" defaultValue={selected}>
+          <select key={selected} name="scope" defaultValue={selected}>
             {scopes.map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>
         </label>
         <button className="secondary">Apply filter</button>
-      </form>
+      </FilterForm>
       {!data ? (
         <p role="alert">Unable to load audit history. Refresh to try again.</p>
       ) : !data.items.length ? (
@@ -343,9 +506,11 @@ export async function Audit({
         </ul>
       )}
       <nav className="paging" aria-label="Audit pages">
-        {before && <a href={'/ops?view=audit&scope=' + selected}>First page</a>}
+        {before && <NavLink href={'/ops?view=audit&scope=' + selected}>First page</NavLink>}
         {data?.next && (
-          <a href={'/ops?view=audit&scope=' + selected + '&before=' + data.next}>Older entries →</a>
+          <NavLink href={'/ops?view=audit&scope=' + selected + '&before=' + data.next}>
+            Older entries →
+          </NavLink>
         )}
       </nav>
     </section>

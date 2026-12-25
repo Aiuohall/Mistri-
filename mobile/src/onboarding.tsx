@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import type { createApi, UserProfileSummary } from './api';
+import { ApiError, type createApi, type UserProfileSummary } from './api';
 import { TERMS_VERSION, TermsText } from './terms';
 import {
   Button,
@@ -52,7 +52,7 @@ export function Onboarding({
   const [bio, setBio] = useState('');
   const [services, setServices] = useState<string[]>(['car', 'motorcycle']);
   const [busy, setBusy] = useState(false);
-  const [errorKey, setErrorKey] = useState<'validation' | 'save' | null>(null);
+  const [errorKey, setErrorKey] = useState<'validation' | 'save' | 'banned' | null>(null);
 
   const goBack = () => {
     setErrorKey(null);
@@ -145,8 +145,10 @@ export function Onboarding({
         onboardingCompleted: true,
         walletSandbox: record.walletSandbox === true,
       });
-    } catch {
-      setErrorKey('save');
+    } catch (failure) {
+      setErrorKey(
+        failure instanceof ApiError && failure.code === 'DETAILS_BANNED' ? 'banned' : 'save',
+      );
     } finally {
       setBusy(false);
     }
@@ -239,6 +241,7 @@ export function Onboarding({
           <Text style={[styles.bodyText, onboardingStyles.agreeText]}>{c('terms.agree')}</Text>
         </Pressable>
         {errorKey === 'save' && <Notice>{c('onboarding.save_failed')}</Notice>}
+        {errorKey === 'banned' && <Notice>{c('onboarding.details_banned')}</Notice>}
         <Button
           title={c(
             role === 'mechanic' ? 'onboarding.submit_mechanic' : 'onboarding.complete_customer',

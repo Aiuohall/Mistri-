@@ -1,7 +1,8 @@
-import { requestPasswordReset, signIn, signOut } from '../actions';
-import { Queue } from '../queues';
-import { Audit, queues, StaffQueue, type QueueName } from '../staff-queues';
-import { apiRequest, authUrl, publishableKey, sessionToken } from '../session';
+import { requestPasswordReset, signIn } from '../actions';
+import { NavLink, SignOutButton, WaitForApi } from '../console-client';
+import { Queue, queuePath } from '../queues';
+import { Audit, queues, StaffQueue, staffQueuePath, type QueueName } from '../staff-queues';
+import { apiGet, authUrl, publishableKey, sessionToken } from '../session';
 
 export const dynamic = 'force-dynamic';
 export const metadata = {
@@ -38,29 +39,44 @@ type Params = Promise<Record<string, string | string[] | undefined>>;
 export default async function OperationsConsole({ searchParams }: { searchParams: Params }) {
   const params = await searchParams;
   const token = await sessionToken();
-  const access = token
-    ? await apiRequest(token, '/operations/permissions').catch(() => null)
-    : null;
+  const status = typeof params.status === 'string' ? params.status : undefined;
+  const search = typeof params.q === 'string' ? params.q.trim().slice(0, 120) : undefined;
+  const after = typeof params.after === 'string' ? params.after : undefined;
+  const requested = (Object.keys(queues) as QueueName[]).find((key) => params.view === key);
+  if (token && requested)
+    // Started early so it runs beside the calls below; the queue picks up the same answer.
+    void apiGet(
+      token,
+      requested === 'jobs' || requested === 'transfers'
+        ? queuePath(requested === 'transfers', status, after).path
+        : staffQueuePath(requested, status, after, search).path,
+    );
+  const [access, alertsResponse] = token
+    ? await Promise.all([
+        apiGet(token, '/operations/permissions'),
+        apiGet(token, '/operations/alerts'),
+      ])
+    : [null, null];
   const staff = !!token && access?.ok;
   const configured = !!authUrl && !!publishableKey;
   const notice =
     typeof params.notice === 'string' && Object.hasOwn(notices, params.notice)
       ? notices[params.notice]
       : null;
-  const scopes: string[] = access?.ok ? await access.json() : [];
-  const alertsResponse =
-    staff && token && (scopes.includes('support') || scopes.includes('verification'))
-      ? await apiRequest(token, '/operations/alerts').catch(() => null)
-      : null;
+  const waiting = !!token && !!access && !access.ok && ![401, 403].includes(access.status);
+  const scopes = Array.isArray(access?.data) ? (access.data as string[]) : [];
   const alerts: {
     openReviews: number;
     openDisputes: number;
     openCancellations?: number;
     pendingMechanics: number;
     pendingProfiles?: number;
-  } = alertsResponse?.ok
-    ? await alertsResponse.json()
-    : { openReviews: 0, openDisputes: 0, pendingMechanics: 0 };
+  } = {
+    openReviews: 0,
+    openDisputes: 0,
+    pendingMechanics: 0,
+    ...(alertsResponse?.data as object | null),
+  };
   const alertCounts: Partial<Record<QueueName, number>> = {
     mechanics: alerts.pendingMechanics,
     disputes: alerts.openDisputes,
@@ -91,23 +107,17 @@ export default async function OperationsConsole({ searchParams }: { searchParams
     scopes.includes(queues[key].scope),
   );
   const view =
-    params.view === 'audit' ? 'audit' : (allowed.find((key) => params.view === key) ?? allowed[0]);
-  const status = typeof params.status === 'string' ? params.status : undefined;
-  const after = typeof params.after === 'string' ? params.after : undefined;
+    params.view === 'audit' ? 'audit' : (allowed.find((key) => key === requested) ?? allowed[0]);
   const forgotMode = params.mode === 'forgot';
   return (
     <>
       <header>
         <div className="bar">
-          <a className="brand" href="/ops">
+          <NavLink className="brand" href="/ops">
             <img className="brand-logo" src="/logo.png" alt="" width={32} height={32} />
             Mistri <span>Operations</span>
-          </a>
-          {token && (
-            <form action={signOut}>
-              <button className="signout">Sign out</button>
-            </form>
-          )}
+          </NavLink>
+          {token && <SignOutButton />}
         </div>
       </header>
       <main>
@@ -130,28 +140,31 @@ export default async function OperationsConsole({ searchParams }: { searchParams
                     {alertLinks.map((link, index) => (
                       <span key={link.href}>
                         {index > 0 && ' · '}
-                        <a href={link.href}>
+                        <NavLink href={link.href}>
                           {link.count} {link.one}
                           {link.count === 1 ? '' : 's'}
-                        </a>
+                        </NavLink>
                       </span>
                     ))}
                   </div>
                 )}
                 <nav aria-label="Operations queues" className="tabs">
                   {allowed.map((key) => (
-                    <a
+                    <NavLink
                       key={key}
                       aria-current={view === key ? 'page' : undefined}
                       href={'/ops?view=' + key}
                     >
                       {queues[key].title}
                       {alertCounts[key] ? ` (${alertCounts[key]})` : ''}
-                    </a>
+                    </NavLink>
                   ))}
-                  <a aria-current={view === 'audit' ? 'page' : undefined} href="/ops?view=audit">
+                  <NavLink
+                    aria-current={view === 'audit' ? 'page' : undefined}
+                    href="/ops?view=audit"
+                  >
                     Audit history
-                  </a>
+                  </NavLink>
                 </nav>
                 {view === 'audit' ? (
                   <Audit
@@ -168,11 +181,19 @@ export default async function OperationsConsole({ searchParams }: { searchParams
                     after={after}
                   />
                 ) : (
-                  <StaffQueue token={token} view={view} status={status} after={after} />
+                  <StaffQueue
+                    token={token}
+                    view={view}
+                    status={status}
+                    after={after}
+                    search={search}
+                  />
                 )}
               </>
             )}
           </>
+        ) : waiting ? (
+          <WaitForApi />
         ) : (
           <section className="signin">
             <img className="signin-logo" src="/logo.png" alt="Mistri" width={52} height={52} />
@@ -200,7 +221,7 @@ export default async function OperationsConsole({ searchParams }: { searchParams
                   <input type="email" name="email" autoComplete="username" required />
                 </label>
                 <button>Send recovery link</button>
-                <a href="/ops">Back to sign-in</a>
+                <NavLink href="/ops">Back to sign-in</NavLink>
               </form>
             ) : (
               <form action={signIn}>
@@ -213,7 +234,7 @@ export default async function OperationsConsole({ searchParams }: { searchParams
                   <input type="password" name="password" autoComplete="current-password" required />
                 </label>
                 <button>Sign in</button>
-                <a href="/ops?mode=forgot">Forgot password?</a>
+                <NavLink href="/ops?mode=forgot">Forgot password?</NavLink>
               </form>
             )}
           </section>

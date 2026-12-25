@@ -23,6 +23,13 @@ export interface ProfileChange {
   status: 'pending' | 'rejected';
 }
 
+export interface DuePenalty {
+  id: string;
+  /** In paisa, like every other amount. */
+  amount: number;
+  reason: string;
+}
+
 @Injectable()
 export class UsersService {
   private readonly logger = new Logger(UsersService.name);
@@ -35,14 +42,32 @@ export class UsersService {
   }
 
   async assertAccountActive(userId: string): Promise<void> {
-    const tombstoneStatus = await this.readDeletionStatus(userId);
+    // Side by side, because this runs before every request.
+    const [tombstoneStatus, authActive] = await Promise.all([
+      this.readDeletionStatus(userId),
+      this.isActiveInAuth(userId),
+    ]);
     if (tombstoneStatus.tombstoned || tombstoneStatus.softDeleted) {
       throw new UnauthorizedException('This account has been permanently deleted.');
     }
+    if (tombstoneStatus.banReason !== null) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'ACCOUNT_BANNED',
+        message: 'This account is banned.',
+        reason: tombstoneStatus.banReason,
+      });
+    }
 
-    if (await this.hasReadableAuthUsersTable()) {
-      const rows = (await this.usersRepository.manager.query(
-        `
+    if (!authActive) {
+      throw new UnauthorizedException('Account no longer exists or session was revoked.');
+    }
+  }
+
+  private async isActiveInAuth(userId: string): Promise<boolean> {
+    if (!(await this.hasReadableAuthUsersTable())) return true;
+    const rows = (await this.usersRepository.manager.query(
+      `
         SELECT EXISTS(
           SELECT 1
           FROM auth.users
@@ -51,13 +76,10 @@ export class UsersService {
             AND (banned_until IS NULL OR banned_until <= NOW())
         ) AS active
         `,
-        [userId],
-      )) as Array<{ active?: boolean }>;
+      [userId],
+    )) as Array<{ active?: boolean }>;
 
-      if (rows[0]?.active !== true) {
-        throw new UnauthorizedException('Account no longer exists or session was revoked.');
-      }
-    }
+    return rows[0]?.active === true;
   }
 
   async getOrCreateFromIdentity(identity: AuthenticatedIdentity): Promise<User> {
@@ -113,6 +135,7 @@ export class UsersService {
     if (user.onboardingCompleted && user.role !== dto.role) {
       throw new ConflictException('Account role has already been selected.');
     }
+    await this.assertDetailsNotBanned(user.id, dto.phone, dto.nationalId);
 
     return this.usersRepository.manager.transaction(async (manager) => {
       user.role = dto.role;
@@ -192,6 +215,41 @@ export class UsersService {
       }
       return saved;
     });
+  }
+
+  /** Stops a banned person from starting again with a new email address. */
+  private async assertDetailsNotBanned(
+    userId: string,
+    phone: string,
+    nationalId?: string,
+  ): Promise<void> {
+    const [match] = await this.usersRepository.manager.query<Array<{ banned: boolean }>>(
+      `SELECT EXISTS(
+         SELECT 1 FROM users b LEFT JOIN mechanics m ON m.user_id = b.id
+         WHERE b.banned_at IS NOT NULL AND b.id <> $1 AND (
+           right(regexp_replace(b.phone, '\\D', '', 'g'), 10)
+             = right(regexp_replace($2, '\\D', '', 'g'), 10)
+           OR lower(regexp_replace(m.national_id, '[^[:alnum:]]', '', 'g'))
+             = nullif(lower(regexp_replace($3, '[^[:alnum:]]', '', 'g')), '')
+         )
+       ) AS banned`,
+      [userId, phone, nationalId ?? null],
+    );
+    if (match?.banned) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        code: 'DETAILS_BANNED',
+        message: 'These details belong to a banned account.',
+      });
+    }
+  }
+
+  duePenalties(userId: string): Promise<DuePenalty[]> {
+    return this.usersRepository.manager.query<DuePenalty[]>(
+      `SELECT id, amount, reason FROM account_penalties
+       WHERE user_id = $1 AND status = 'due' ORDER BY created_at, id`,
+      [userId],
+    );
   }
 
   /** The newest change the user still needs to know about, or null. */
@@ -285,6 +343,23 @@ export class UsersService {
       throw new ConflictException(
         'Finish or cancel your active service request before deleting your account.',
       );
+    }
+    // Deleting an account also deletes its jobs, which support still needs as evidence.
+    const [hold] = await this.usersRepository.manager.query<Array<{ held: boolean }>>(
+      `SELECT EXISTS(SELECT 1 FROM account_penalties WHERE user_id = $1 AND status = 'due')
+         OR EXISTS(
+           SELECT 1 FROM operations_cases c JOIN service_requests s ON s.id = c.request_id
+           WHERE c.status = 'open' AND c.kind IN ('dispute', 'cancellation')
+             AND (s.customer_id = $1 OR s.mechanic_id = $1)
+         ) AS held`,
+      [identity.id],
+    );
+    if (hold?.held) {
+      throw new ConflictException({
+        statusCode: 409,
+        code: 'ACCOUNT_UNDER_REVIEW',
+        message: 'Support must close an open review or penalty before this account is deleted.',
+      });
     }
   }
 
@@ -405,25 +480,35 @@ export class UsersService {
 
   private async readDeletionStatus(
     userId: string,
-  ): Promise<{ tombstoned: boolean; softDeleted: boolean }> {
+  ): Promise<{ tombstoned: boolean; softDeleted: boolean; banReason: string | null }> {
     try {
       const rows = (await this.usersRepository.manager.query(
         `
         SELECT
           EXISTS(SELECT 1 FROM public.deleted_auth_users WHERE user_id = $1) AS tombstoned,
-          EXISTS(SELECT 1 FROM public.users WHERE id = $1 AND deleted_at IS NOT NULL) AS soft_deleted
+          EXISTS(SELECT 1 FROM public.users WHERE id = $1 AND deleted_at IS NOT NULL) AS soft_deleted,
+          (SELECT ban_reason FROM public.users WHERE id = $1) AS ban_reason
         `,
         [userId],
-      )) as Array<{ tombstoned?: boolean; soft_deleted?: boolean }>;
+      )) as Array<{
+        tombstoned?: boolean;
+        soft_deleted?: boolean;
+        ban_reason?: string | null;
+      }>;
       return {
         tombstoned: rows[0]?.tombstoned === true,
         softDeleted: rows[0]?.soft_deleted === true,
+        banReason: rows[0]?.ban_reason ?? null,
       };
     } catch {
       const existing = await this.findById(userId);
+      const [account] = await this.usersRepository.manager.query<
+        Array<{ ban_reason: string | null }>
+      >('SELECT ban_reason FROM users WHERE id = $1', [userId]);
       return {
         tombstoned: false,
         softDeleted: Boolean(existing?.deletedAt),
+        banReason: account?.ban_reason ?? null,
       };
     }
   }

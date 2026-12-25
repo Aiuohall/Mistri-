@@ -26,6 +26,7 @@ import { AddProfileChangesAndAvatars1763750000000 } from './migrations/176375000
 import { NotifyMechanicOnCancellation1763760000000 } from './migrations/1763760000000-notify-mechanic-on-cancellation';
 import { AddCancellationReview1763770000000 } from './migrations/1763770000000-add-cancellation-review';
 import { AddTermsAcceptance1763780000000 } from './migrations/1763780000000-add-terms-acceptance';
+import { AddAccountEnforcement1763790000000 } from './migrations/1763790000000-add-account-enforcement';
 
 loadEnvironment();
 
@@ -59,6 +60,7 @@ export const appDataSource = new DataSource({
     NotifyMechanicOnCancellation1763760000000,
     AddCancellationReview1763770000000,
     AddTermsAcceptance1763780000000,
+    AddAccountEnforcement1763790000000,
   ],
   migrationsTableName: 'typeorm_migrations',
   synchronize: false,

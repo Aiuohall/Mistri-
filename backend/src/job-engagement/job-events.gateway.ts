@@ -125,6 +125,11 @@ export class JobEventsGateway implements OnGatewayInit {
     this.namespace?.to(recipient).emit('job:changed', job);
   }
 
+  /** Ends live connections at once, for example when an account is banned. */
+  disconnectUser(userId: string) {
+    this.namespace?.in(userId).disconnectSockets(true);
+  }
+
   notifyAvailableJob(mechanicIds: string[], payload: AvailableJobAlertPayload) {
     if (!this.namespace) return;
     for (const mechanicId of mechanicIds) {

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ValidationPipe, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
+import { CleanupService } from '../database/cleanup.service';
 import { appDataSource } from '../database/data-source';
 import { MechanicProfile } from '../mechanics/mechanic-profile.entity';
 import { MechanicsService } from '../mechanics/mechanics.service';
@@ -111,6 +112,7 @@ const connection = process.env.MISTRI_PHASE9_TEST_DATABASE_URL;
         'reports',
         'disputes',
         'cancellations',
+        'accounts',
         'profiles',
         'transfers',
         'audit?scope=support',
@@ -288,6 +290,150 @@ const connection = process.env.MISTRI_PHASE9_TEST_DATABASE_URL;
     expect((await request(staff, path, cmd('dismiss'))).status).toBe(201);
     expect((await list('dismissed')).map((item) => item.request_id)).toContain(arrived.id);
     expect(await find(neverTapped.id)).toMatchObject({ other_mechanic_flags: 0 });
+  });
+  it('bans and penalises accounts, and keeps banned people out', async () => {
+    const users = new UsersService(db.getRepository(User));
+    const garage = randomUUID(),
+      buyer = randomUUID(),
+      job = randomUUID();
+    await db.query(
+      `INSERT INTO users(id,role,full_name,phone) VALUES
+       ($1,'mechanic','Kabir','+880 1777-777777'),($2,'customer','Lima','01788888888')`,
+      [garage, buyer],
+    );
+    await db.query(
+      `INSERT INTO mechanics(user_id,display_name,verification,is_online,national_id)
+       VALUES($1,'Kabir Motors','verified',true,'NID-55 66')`,
+      [garage],
+    );
+    await db.query("INSERT INTO push_installations(token,user_id) VALUES('ban-token',$1)", [
+      garage,
+    ]);
+    const [vehicle] = await db.query(
+      "INSERT INTO vehicles(customer_id,label,vehicle_type) VALUES($1,'Car','car') RETURNING id",
+      [buyer],
+    );
+    await db.query(
+      `INSERT INTO service_requests(id,customer_id,vehicle_id,mechanic_id,service_type,description,location,status,accepted_at)
+       VALUES($1,$2,$3,$4,'tyre','Fixture',ST_SetSRID(ST_MakePoint(90,23),4326),'en_route',now())`,
+      [job, buyer, vehicle.id, garage],
+    );
+    const find = async (q: string, status = 'all') =>
+      (
+        await (
+          await request(staff, 'accounts?status=' + status + '&q=' + encodeURIComponent(q))
+        ).json()
+      ).items as Array<Record<string, unknown> & { penalties: { id: string }[] }>;
+    for (const q of ['01777777777', 'kabir motors', garage])
+      expect((await find(q)).map((item) => item.id)).toEqual([garage]);
+    expect(await find(staff)).toEqual([]);
+
+    const path = 'decisions/' + garage;
+    const fine = { ...cmd('penalty'), amount: 50000, reason: 'Took payment outside the app' };
+    expect((await request(finance, path, fine)).status).toBe(403);
+    expect((await request(staff, path, cmd('penalty'))).status).toBe(400);
+    expect((await request(staff, path, { ...cmd('ban'), amount: 500 })).status).toBe(400);
+    for (let attempt = 0; attempt < 2; attempt++)
+      expect((await request(staff, path, fine)).status).toBe(201);
+    expect((await request(staff, path, { ...fine, amount: 60000 })).status).toBe(409);
+    expect(await users.duePenalties(garage)).toEqual([
+      { id: expect.any(String), amount: 50000, reason: fine.reason },
+    ]);
+    expect((await find(garage, 'penalty')).length).toBe(1);
+    const history = await (await request(staff, 'audit?scope=support')).json();
+    expect(history.items).toContainEqual(
+      expect.objectContaining({ action: 'penalty', reason: 'BDT 500.00 · ' + fine.reason }),
+    );
+
+    expect((await request(staff, 'decisions/' + staff, cmd('ban'))).status).toBe(409);
+    const bans = await Promise.all([1, 2].map(() => request(staff, path, cmd('ban'))));
+    expect(bans.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect((await find(garage, 'banned'))[0]).toMatchObject({
+      status: 'banned',
+      ban_reason: 'Fixture decision',
+    });
+    const blocked = await request(garage, 'jobs');
+    expect(blocked.status).toBe(403);
+    expect(await blocked.json()).toMatchObject({
+      code: 'ACCOUNT_BANNED',
+      reason: 'Fixture decision',
+    });
+    expect(
+      await db.query(
+        `SELECT s.status,s.cancelled_from,m.is_online,
+          (SELECT count(*)::int FROM push_installations WHERE user_id=$2) AS phones,
+          (SELECT bool_or(notify) FROM job_outbox WHERE request_id=$1 AND recipient_id=$3) AS told
+         FROM service_requests s JOIN mechanics m ON m.user_id=$2 WHERE s.id=$1`,
+        [job, garage, buyer],
+      ),
+    ).toEqual([
+      { status: 'cancelled', cancelled_from: 'en_route', is_online: false, phones: 0, told: true },
+    ]);
+
+    const signUp = (phone: string, nationalId?: string) =>
+      users.completeOnboarding({ id: randomUUID() }, {
+        role: nationalId ? 'mechanic' : 'customer',
+        fullName: 'Someone New',
+        phone,
+        cityArea: 'Dhaka',
+        nationalId,
+        serviceTypes: ['car'],
+      } as never);
+    await expect(signUp('01777777777')).rejects.toMatchObject({
+      response: { code: 'DETAILS_BANNED' },
+    });
+    await expect(signUp('01799999999', 'nid5566')).rejects.toMatchObject({
+      response: { code: 'DETAILS_BANNED' },
+    });
+    await expect(signUp('01799999999')).resolves.toMatchObject({ onboardingCompleted: true });
+
+    expect((await request(staff, path, cmd('unban'))).status).toBe(201);
+    await expect(users.assertAccountActive(garage)).resolves.toBeUndefined();
+    await expect(users.assertCanDeleteAccount({ id: garage })).rejects.toMatchObject({
+      response: { code: 'ACCOUNT_UNDER_REVIEW' },
+    });
+    const [penalty] = (await find(garage))[0]!.penalties;
+    const close = 'decisions/' + penalty!.id;
+    expect((await request(staff, close, cmd('penalty-paid'))).status).toBe(201);
+    expect((await request(staff, close, cmd('penalty-waive'))).status).toBe(409);
+    expect(await users.duePenalties(garage)).toEqual([]);
+    await expect(users.assertCanDeleteAccount({ id: garage })).resolves.toBeUndefined();
+  });
+  it('cleans up expired rows and keeps evidence', async () => {
+    const old = randomUUID();
+    await db.query(
+      `INSERT INTO operations_audit(scope,actor_id,subject_id,action,reason,created_at) VALUES
+       ('support',$1,$2,'read.jobs','old view',now()-interval '100 days'),
+       ('support',$1,$2,'read.jobs','new view',now()-interval '10 days'),
+       ('support',$1,$2,'ban','old decision',now()-interval '900 days')`,
+      [staff, old],
+    );
+    await db.query(
+      `INSERT INTO push_installations(token,user_id,last_seen_at) VALUES
+       ('old-phone',$1,now()-interval '91 days'),('new-phone',$1,now())`,
+      [customer],
+    );
+    await db.query(
+      `INSERT INTO profile_change_requests(user_id,full_name,status,created_at) VALUES
+       ($1,'Old',  'superseded',now()-interval '31 days'),($1,'Kept','rejected',now()-interval '31 days')`,
+      [customer],
+    );
+    const cleanup = new CleanupService(db);
+    expect(await cleanup.runOnce()).toEqual({
+      'staff page views': 1,
+      'unused phone registrations': 1,
+      'replaced profile changes': 1,
+    });
+    expect(Object.values(await cleanup.runOnce())).toEqual([0, 0, 0]);
+    expect(
+      await db.query('SELECT reason FROM operations_audit WHERE subject_id=$1 ORDER BY id', [old]),
+    ).toEqual([{ reason: 'new view' }, { reason: 'old decision' }]);
+    await expect(
+      db.query("DELETE FROM operations_audit WHERE reason='old decision'"),
+    ).rejects.toThrow('immutable');
+    await expect(
+      db.query("UPDATE operations_audit SET reason='x' WHERE reason='new view'"),
+    ).rejects.toThrow('immutable');
   });
   it('stores a small JPEG profile picture and refuses anything else', async () => {
     const users = new UsersService(db.getRepository(User));

@@ -1,4 +1,5 @@
-import { apiRequest } from './session';
+import { FilterForm, NavLink } from './console-client';
+import { apiGet, readPage } from './session';
 import { decide } from './actions';
 import { DecisionForm } from './staff-queues';
 
@@ -68,6 +69,15 @@ function Review({ t }: { t: Transfer }) {
   );
 }
 
+export function queuePath(transfers: boolean, status?: string, after?: string) {
+  const statuses = transfers ? transferStatuses : jobStatuses;
+  const selected = statuses.includes(status ?? '') ? status! : transfers ? 'pending' : '';
+  const query = new URLSearchParams();
+  if (selected) query.set('status', selected);
+  if (after) query.set('after', after);
+  return { selected, path: '/operations/' + (transfers ? 'transfers' : 'jobs') + '?' + query };
+}
+
 export async function Queue({
   token,
   transfers,
@@ -80,12 +90,10 @@ export async function Queue({
   after?: string;
 }) {
   const statuses = transfers ? transferStatuses : jobStatuses;
-  const selected = statuses.includes(status ?? '') ? status! : transfers ? 'pending' : '';
+  const { selected, path } = queuePath(transfers, status, after);
   const view = transfers ? 'transfers' : 'jobs';
-  const query = new URLSearchParams();
-  if (selected) query.set('status', selected);
-  if (after) query.set('after', after);
-  const response = await apiRequest(token, '/operations/' + view + '?' + query).catch(() => null);
+  const response = await apiGet(token, path);
+  const page = readPage<Job | Transfer>(response.data);
   const firstPage = '/ops?view=' + view + '&status=' + selected;
   return (
     <section>
@@ -94,9 +102,9 @@ export async function Queue({
           <p className="kicker">{transfers ? 'Sandbox finance' : 'Service desk'}</p>
           <h1>{transfers ? 'Wallet top-ups' : 'Service requests'}</h1>
         </div>
-        <a href={firstPage}>Refresh</a>
+        <NavLink href={firstPage}>Refresh</NavLink>
       </div>
-      <form action="/ops" className="filters" method="get">
+      <FilterForm>
         <input name="view" type="hidden" value={view} />
         <label>
           Status
@@ -110,37 +118,32 @@ export async function Queue({
           </select>
         </label>
         <button className="secondary">Apply filter</button>
-      </form>
-      {!response?.ok ? (
+      </FilterForm>
+      {!page ? (
         <p role="alert">
-          {response?.status === 403 && transfers
+          {response.status === 403 && transfers
             ? 'Sandbox finance is unavailable for this session.'
             : 'Unable to load this queue. Refresh to try again.'}
         </p>
       ) : (
-        <QueueResults
-          response={response}
-          transfers={transfers}
-          firstPage={firstPage}
-          after={after}
-        />
+        <QueueResults page={page} transfers={transfers} firstPage={firstPage} after={after} />
       )}
     </section>
   );
 }
 
-async function QueueResults({
-  response,
+function QueueResults({
+  page,
   transfers,
   firstPage,
   after,
 }: {
-  response: Response;
+  page: { items: (Job | Transfer)[]; next: string | null };
   transfers: boolean;
   firstPage: string;
   after?: string;
 }) {
-  const { items, next } = await response.json();
+  const { items, next } = page;
   return (
     <>
       <p className="meta">Times in Dhaka</p>
@@ -191,8 +194,10 @@ async function QueueResults({
         </ul>
       )}
       <nav className="paging" aria-label="Queue pages">
-        {after && <a href={firstPage}>First page</a>}
-        {next && <a href={firstPage + '&after=' + encodeURIComponent(next)}>Next 25 →</a>}
+        {after && <NavLink href={firstPage}>First page</NavLink>}
+        {next && (
+          <NavLink href={firstPage + '&after=' + encodeURIComponent(next)}>Next 25 →</NavLink>
+        )}
       </nav>
     </>
   );

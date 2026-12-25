@@ -3,7 +3,13 @@ import type { Session } from '@supabase/supabase-js';
 import { AppState, Linking, Text } from 'react-native';
 import { apiUrl, auth } from './auth';
 import { AuthScreens, type AuthNotice, type AuthView } from './auth-screens';
-import { ApiError, createApi, readProfileChange, type UserProfileSummary } from './api';
+import {
+  ApiError,
+  createApi,
+  readPenalties,
+  readProfileChange,
+  type UserProfileSummary,
+} from './api';
 import { Customer } from './customer';
 import { Mechanic } from './mechanic';
 import { Onboarding } from './onboarding';
@@ -35,8 +41,9 @@ export function Account({
   const [session, setSession] = useState<Session | null>(null);
   const [restoring, setRestoring] = useState(true);
   const [role, setRole] = useState<
-    'loading' | 'onboarding' | 'customer' | 'mechanic' | 'denied' | 'error'
+    'loading' | 'onboarding' | 'customer' | 'mechanic' | 'denied' | 'banned' | 'error'
   >('loading');
+  const [banReason, setBanReason] = useState<string | null>(null);
   const [userProfile, setUserProfile] = useState<UserProfileSummary | null>(null);
   const [verifiedUserId, setVerifiedUserId] = useState<string | null>(null);
   const [walletSandbox, setWalletSandbox] = useState(false);
@@ -78,6 +85,13 @@ export function Account({
     setAvatar(null);
     setProfileOpen(false);
     setError(false);
+    void stopMechanicBackgroundLocation();
+  }
+
+  function showBan(failure: ApiError) {
+    setBanReason(failure.reason ?? null);
+    setProfileOpen(false);
+    setRole('banned');
     void stopMechanicBackgroundLocation();
   }
 
@@ -199,6 +213,7 @@ export function Account({
                 onboardingCompleted: record?.onboardingCompleted !== false,
                 walletSandbox: record?.walletSandbox === true,
                 profileChange: readProfileChange(record),
+                penalties: readPenalties(record),
               };
               setUserProfile(summary);
               setWalletSandbox(summary.walletSandbox);
@@ -217,6 +232,8 @@ export function Account({
               leaveAccount();
               showAuth('signin', { issue: 'account.auth_account_deleted' });
               void auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
+            } else if (error instanceof ApiError && error.code === 'ACCOUNT_BANNED') {
+              showBan(error);
             } else setRole('error');
           }
         })
@@ -234,13 +251,21 @@ export function Account({
     let active = true;
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
-      void api('/auth/me').catch((failure) => {
-        if (active && failure instanceof ApiError && failure.status === 401) {
-          leaveAccount();
-          showAuth('signin', { issue: 'account.auth_account_deleted' });
-          void auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
-        }
-      });
+      void api('/auth/me')
+        .then((profile) => {
+          if (active)
+            setUserProfile((current) =>
+              current ? { ...current, penalties: readPenalties(profile) } : current,
+            );
+        })
+        .catch((failure) => {
+          if (!active || !(failure instanceof ApiError)) return;
+          if (failure.status === 401) {
+            leaveAccount();
+            showAuth('signin', { issue: 'account.auth_account_deleted' });
+            void auth?.auth.signOut({ scope: 'local' }).catch(() => undefined);
+          } else if (failure.code === 'ACCOUNT_BANNED') showBan(failure);
+        });
     });
     return () => {
       active = false;
@@ -356,6 +381,20 @@ export function Account({
         {role === 'denied' && (
           <Notice>{c('account.this_app_currently_supports_customer_accounts')}</Notice>
         )}
+        {role === 'banned' && (
+          <Card>
+            <Text accessibilityRole="header" style={styles.cardTitle}>
+              {c('account.banned_title')}
+            </Text>
+            <Text style={styles.bodyText}>{c('account.banned_body')}</Text>
+            {banReason && (
+              <Notice>
+                {c('account.banned_reason')}: {banReason}
+              </Notice>
+            )}
+            <Button title={c('account.try_again')} onPress={() => setRetry((value) => value + 1)} />
+          </Card>
+        )}
         {role === 'error' && (
           <Card>
             <Notice>{c('account.unable_to_load_your_account')}</Notice>
@@ -406,18 +445,27 @@ export function Account({
       />
     );
 
+  const penalties = userProfile.penalties ?? [];
   const header = (
-    <TopBar
-      subtitle={
-        (userProfile.fullName ? userProfile.fullName + ' · ' : '') +
-        c(role === 'mechanic' ? 'ui.mechanic_mode' : 'ui.customer_mode')
-      }
-      profile={{
-        image: avatar,
-        name: userProfile.fullName,
-        onPress: () => setProfileOpen(true),
-      }}
-    />
+    <>
+      <TopBar
+        subtitle={
+          (userProfile.fullName ? userProfile.fullName + ' · ' : '') +
+          c(role === 'mechanic' ? 'ui.mechanic_mode' : 'ui.customer_mode')
+        }
+        profile={{
+          image: avatar,
+          name: userProfile.fullName,
+          onPress: () => setProfileOpen(true),
+        }}
+      />
+      {penalties.map((penalty) => (
+        <Notice key={penalty.id}>
+          {c('account.penalty_due')} ৳{(penalty.amount / 100).toLocaleString('en-US')} —{' '}
+          {penalty.reason}. {c('account.penalty_help')}
+        </Notice>
+      ))}
+    </>
   );
   return (
     <JobUpdates key={session.user.id} token={session.access_token}>

@@ -45,28 +45,13 @@ export async function signIn(form: FormData) {
   }).catch(() => null);
   if (!response || response.status >= 500) redirect('/ops?notice=unavailable');
   if (!response.ok) redirect('/ops?notice=credentials');
-  const session = await response.json();
-  if (typeof session.access_token !== 'string' || !Number.isFinite(session.expires_in))
+  const session = await response.json().catch(() => null);
+  if (typeof session?.access_token !== 'string' || !Number.isFinite(session.expires_in))
     redirect('/ops?notice=unavailable');
   const check = await apiRequest(session.access_token, '/auth/admin/check').catch(() => null);
   if (!check || check.status >= 500) redirect('/ops?notice=unavailable');
   if (!check.ok) redirect('/ops?notice=denied');
   await saveSession(session.access_token, session.expires_in);
-  redirect('/ops');
-}
-
-export async function signOut() {
-  const token = await sessionToken();
-  await removeSession();
-  if (token && authUrl && publishableKey) {
-    await fetch(new URL('/auth/v1/logout?scope=local', authUrl), {
-      method: 'POST',
-      headers: { apikey: publishableKey, Authorization: 'Bearer ' + token },
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(5000),
-    }).catch(() => null);
-  }
   redirect('/ops');
 }
 
@@ -276,14 +261,21 @@ export async function recordDecision(form: FormData) {
   const token = await sessionToken();
   if (!token) redirect('/ops?notice=expired');
   const view = String(form.get('view'));
-  if (!['jobs', 'mechanics', 'reports', 'disputes', 'cancellations', 'profiles'].includes(view))
+  if (
+    !['jobs', 'mechanics', 'accounts', 'reports', 'disputes', 'cancellations', 'profiles'].includes(
+      view,
+    )
+  )
     redirect('/ops?notice=invalid');
+  const taka = form.get('amount');
+  const account = String(form.get('account') ?? '');
   const id = encodeURIComponent(String(form.get('id')));
   const result = await apiRequest(token, '/operations/decisions/' + id, {
     action: form.get('action'),
     version: Number(form.get('version')),
     commandId: form.get('commandId'),
     reason: String(form.get('reason') ?? '').trim(),
+    ...(taka === null ? {} : { amount: Math.round(Number(taka) * 100) }),
   }).catch(() => null);
   if (result?.status === 401) {
     await removeSession();
@@ -298,5 +290,11 @@ export async function recordDecision(form: FormData) {
         : result?.status === 400
           ? 'invalid'
           : 'unconfirmed';
-  redirect('/ops?view=' + view + '&notice=' + notice);
+  redirect(
+    '/ops?view=' +
+      view +
+      '&notice=' +
+      notice +
+      (account ? '&q=' + encodeURIComponent(account) : ''),
+  );
 }

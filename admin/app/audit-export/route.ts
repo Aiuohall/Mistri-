@@ -1,5 +1,5 @@
 import { buildAuditPdf, type AuditPdfItem } from '../audit-pdf';
-import { apiRequest, sessionToken } from '../session';
+import { apiRequest, readPage, sessionToken } from '../session';
 
 export async function GET(request: Request) {
   const token = await sessionToken();
@@ -24,10 +24,11 @@ export async function GET(request: Request) {
       },
     });
   }
-  const payload = (await response.json()) as { items?: AuditPdfItem[] };
+  const payload = readPage<AuditPdfItem>(await response.json().catch(() => null));
+  if (!payload) return new Response('Audit export unavailable.', { status: 502, headers });
   const scope = upstream.get('scope') ?? 'operations';
   const safeScope = /^[a-z]+$/.test(scope) ? scope : 'operations';
-  const pdf = buildAuditPdf({ scope: safeScope, items: payload.items ?? [] });
+  const pdf = buildAuditPdf({ scope: safeScope, items: payload.items });
   return new Response(new Uint8Array(pdf), {
     headers: {
       ...headers,

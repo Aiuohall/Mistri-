@@ -106,7 +106,17 @@ export type UserProfileSummary = {
   walletSandbox: boolean;
   /** A name or phone change that staff have not approved. */
   profileChange?: ProfileChange | null;
+  /** Unpaid penalties; absent from older API versions. */
+  penalties?: Penalty[];
 };
+
+/** Amounts are in paisa. */
+export type Penalty = { id: string; amount: number; reason: string };
+
+export function readPenalties(response: unknown): Penalty[] {
+  const penalties = (response as { penalties?: unknown } | null)?.penalties;
+  return Array.isArray(penalties) ? (penalties as Penalty[]) : [];
+}
 
 export type ProfileChange = {
   fullName: string | null;
@@ -141,9 +151,26 @@ export type LocationUpdateResult = {
 };
 
 export class ApiError extends Error {
-  constructor(public status: number) {
+  constructor(
+    public status: number,
+    /** Why the server refused, when the app needs to say something specific. */
+    public code?: string,
+    public reason?: string,
+  ) {
     super('Request failed');
   }
+}
+
+async function readFailure(response: Response): Promise<ApiError> {
+  // Gateways answer with HTML; the status alone is enough then.
+  const body = (await Promise.resolve()
+    .then(() => response.json())
+    .catch(() => null)) as { code?: unknown; reason?: unknown } | null;
+  return new ApiError(
+    response.status,
+    typeof body?.code === 'string' ? body.code : undefined,
+    typeof body?.reason === 'string' ? body.reason : undefined,
+  );
 }
 
 export interface ApiOptions {
@@ -228,7 +255,7 @@ export function createApi(
           if (RETRYABLE_GATEWAY_STATUSES.has(response.status) && attempt + 1 < maxAttempts) {
             retryableFailure = true;
           } else {
-            throw new ApiError(response.status);
+            throw await readFailure(response);
           }
         } else if (response.status === 204) {
           return null;

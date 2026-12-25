@@ -137,7 +137,13 @@ export function AccountProfile({
     } catch (failure) {
       setConfirmDelete(false);
       if (failure instanceof ApiError && failure.status === 409) {
-        setDeleteError(c('profile.delete_active_job'));
+        setDeleteError(
+          c(
+            failure.code === 'ACCOUNT_UNDER_REVIEW'
+              ? 'profile.delete_under_review'
+              : 'profile.delete_active_job',
+          ),
+        );
       } else {
         setDeleteError(c('profile.delete_failed'));
       }

@@ -601,3 +601,29 @@ it('lets a signed-in user update their profile and permanently delete their acco
   );
   expect(client.signOut).toHaveBeenCalledWith({ scope: 'local' });
 });
+
+it('tells a banned user why and shows unpaid penalties to an active one', async () => {
+  const me = { id: 'customer-1', role: 'customer', onboardingCompleted: true };
+  fetchMock
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      json: async () => ({ code: 'ACCOUNT_BANNED', reason: 'Paid outside the app' }),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        ...me,
+        penalties: [{ id: 'penalty-1', amount: 50000, reason: 'False request' }],
+      }),
+    });
+  const ui = await account();
+  await waitFor(() => expect(ui.getByText('Your account is banned')).toBeOnTheScreen());
+  expect(ui.getByText(/Paid outside the app/)).toBeOnTheScreen();
+  expect(ui.getByRole('button', { name: 'Sign out' })).toBeOnTheScreen();
+
+  await fireEvent.press(ui.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => expect(ui.getByText('Customer area')).toBeOnTheScreen());
+  expect(ui.queryByText('Your account is banned')).toBeNull();
+  expect(ui.getByText(/Penalty due: ৳500 — False request/)).toBeOnTheScreen();
+});
