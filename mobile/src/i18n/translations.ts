@@ -221,6 +221,11 @@ export const english = {
   'engagement.reported': 'Message reported.',
   'engagement.new_message_banner': 'New message received',
   'engagement.open_new_message': 'Open chat',
+  'terms.title': 'Terms and Conditions',
+  'terms.subtitle': 'Please read these terms before you start using Mistri.',
+  'terms.agree': 'I have read and agree to these Terms and Conditions',
+  'terms.show': 'Read the Terms and Conditions',
+  'terms.hide': 'Hide the Terms and Conditions',
   'onboarding.title': 'Set up your Mistri account',
   'onboarding.choose_role_subtitle':
     'Tell us how you will use Mistri so we can set up your account.',
@@ -619,6 +624,11 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'engagement.reported': 'বার্তার বিরুদ্ধে অভিযোগ জমা হয়েছে।',
   'engagement.new_message_banner': 'নতুন বার্তা এসেছে',
   'engagement.open_new_message': 'চ্যাট খুলুন',
+  'terms.title': 'শর্তাবলি',
+  'terms.subtitle': 'মিস্ত্রি ব্যবহার শুরুর আগে শর্তগুলো পড়ুন।',
+  'terms.agree': 'আমি শর্তাবলি পড়েছি এবং এতে সম্মত',
+  'terms.show': 'শর্তাবলি পড়ুন',
+  'terms.hide': 'শর্তাবলি লুকান',
   'onboarding.title': 'আপনার মিস্ত্রি অ্যাকাউন্ট সেটআপ করুন',
   'onboarding.choose_role_subtitle':
     'আপনি কীভাবে মিস্ত্রি ব্যবহার করবেন তা বেছে নিন যাতে আমরা সঠিক সুবিধা চালু করতে পারি।',
