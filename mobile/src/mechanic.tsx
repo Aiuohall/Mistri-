@@ -19,6 +19,12 @@ import type {
   createApi,
 } from './api';
 import { useLiveLocation } from './live-location';
+import {
+  isLocationHeartbeatDue,
+  isLocationSyncDue,
+  markLocationSyncFailed,
+  recordLocationSync,
+} from './location-sync';
 import { distanceMetersBetween } from './map/google-maps';
 import { MapProvider } from './map/map-provider';
 import { JobConversation } from './job-engagement';
@@ -26,8 +32,11 @@ import { JobPricing, Wallet } from './settlement';
 import { useServiceLabels } from './service-labels';
 import { useAvailableJobAlert, useEmitMechanicLocation, useJobUpdate } from './job-updates';
 import {
+  isBackgroundLocationSupported,
   isMechanicBackgroundLocationRunning,
+  pauseMechanicBackgroundLocation,
   publishCurrentMechanicLocation,
+  resumeMechanicBackgroundLocation,
   startMechanicBackgroundLocation,
   stopMechanicBackgroundLocation,
 } from './mechanic-location';
@@ -116,9 +125,6 @@ export function Mechanic({
 
   const knownAvailableIdsRef = useRef<Set<string> | null>(null);
   const knownAssignedIdsRef = useRef<Set<string> | null>(null);
-  const lastLocationSyncRef = useRef<{ at: number; latitude: number; longitude: number } | null>(
-    null,
-  );
   const soundEnabledRef = useRef(soundEnabled);
   soundEnabledRef.current = soundEnabled;
   const profileOnlineRef = useRef(false);
@@ -408,26 +414,77 @@ export function Mechanic({
       emitMechanicLocation(activeJob.id, livePosition.latitude, livePosition.longitude);
     }
 
-    const now = Date.now();
-    const last = lastLocationSyncRef.current;
-    const movedEnough =
-      !last ||
-      distanceMetersBetween({ latitude: last.latitude, longitude: last.longitude }, livePosition) >=
-        55;
-    const waitedEnough = !last || now - last.at >= 16_000;
-    if (movedEnough && waitedEnough) {
-      lastLocationSyncRef.current = {
-        at: now,
-        latitude: livePosition.latitude,
-        longitude: livePosition.longitude,
-      };
+    if (isLocationSyncDue(livePosition)) {
+      recordLocationSync(livePosition);
       void api(
         '/mechanics/me/location',
         { latitude: livePosition.latitude, longitude: livePosition.longitude },
         'PUT',
-      ).catch(() => undefined);
+      ).catch((e) => {
+        if (!(e instanceof ApiError) || e.status !== 400) markLocationSyncFailed();
+      });
     }
   }, [api, assignedJobs, emitMechanicLocation, livePosition, profile?.isOnline]);
+
+  const hasLivePosition = livePosition !== null;
+  useEffect(() => {
+    // A phone that is not moving reports no new positions, so check in with a fresh reading.
+    if (!profile?.isOnline || !hasLivePosition) return;
+    const timer = setInterval(() => {
+      if (AppState.currentState === 'background' || !isLocationHeartbeatDue()) return;
+      void publishCurrentMechanicLocation(api).catch(() => undefined);
+    }, 30_000);
+    return () => clearInterval(timer);
+  }, [api, hasLivePosition, profile?.isOnline]);
+
+  const trackingNotification = {
+    userId,
+    title: c('mechanic.bg_notification_title'),
+    body: c('mechanic.bg_notification_body'),
+  };
+
+  useEffect(() => {
+    if (!profile?.isOnline) return;
+    let active = true;
+    void resumeMechanicBackgroundLocation(trackingNotification).then((started) => {
+      if (!started) return;
+      if (active) setBgRunning(true);
+      // The mechanic went offline or signed out while sharing was starting.
+      else void stopMechanicBackgroundLocation();
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile?.isOnline, userId]);
+
+  async function startBackgroundLocation() {
+    const result = await startMechanicBackgroundLocation(trackingNotification);
+    if (result.started) setBgRunning(true);
+    else if (result.reason === 'permission_denied') setLocationNotice('bg_denied');
+    else if (result.reason === 'unsupported') setLocationNotice('bg_unsupported');
+    else setLocationNotice('failed');
+    return result.started;
+  }
+
+  async function goOnline() {
+    const updated = await api('/mechanics/me/availability', { isOnline: true }, 'PATCH');
+    if (!isMechanicProfile(updated)) throw new Error('Invalid server response');
+    setProfile(updated);
+    let notice: typeof locationNotice = 'updated';
+    try {
+      await publishCurrentMechanicLocation(api);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) throw e;
+      notice = 'failed';
+    }
+    setLocationNotice(notice);
+    // One failed reading must not leave the mechanic without background updates.
+    if (isBackgroundLocationSupported()) {
+      const started = await startBackgroundLocation();
+      if (!started && notice === 'failed') setLocationNotice('failed');
+    }
+    await loadAll();
+  }
 
   async function run(work: () => Promise<void>) {
     if (busy) return;
@@ -651,6 +708,9 @@ export function Mechanic({
               {profile.verification === 'suspended' && (
                 <Notice>{c('mechanic.verification_blocked')}</Notice>
               )}
+              {isVerified && !profile.isOnline && (
+                <Text style={styles.mutedText}>{c('mechanic.location_sharing_notice')}</Text>
+              )}
               {isVerified && (
                 <Button
                   title={profile.isOnline ? c('mechanic.go_offline') : c('mechanic.go_online')}
@@ -658,29 +718,20 @@ export function Mechanic({
                   disabled={busy}
                   onPress={() =>
                     void run(async () => {
-                      const nextOnline = !profile.isOnline;
-                      if (!nextOnline) {
-                        await stopMechanicBackgroundLocation();
-                        setBgRunning(false);
+                      if (!profile.isOnline) {
+                        await goOnline();
+                        return;
                       }
+                      await stopMechanicBackgroundLocation();
+                      setBgRunning(false);
                       const updated = await api(
                         '/mechanics/me/availability',
-                        { isOnline: nextOnline },
+                        { isOnline: false },
                         'PATCH',
                       );
                       if (!isMechanicProfile(updated)) throw new Error('Invalid server response');
                       setProfile(updated);
-                      if (nextOnline) {
-                        try {
-                          await publishCurrentMechanicLocation(api);
-                          setLocationNotice('updated');
-                        } catch (e) {
-                          if (e instanceof ApiError && e.status === 401) throw e;
-                          setLocationNotice('failed');
-                        }
-                      } else {
-                        setAvailableJobs([]);
-                      }
+                      setAvailableJobs([]);
                       await loadAll();
                     })
                   }
@@ -725,23 +776,10 @@ export function Mechanic({
                       onPress={() =>
                         void run(async () => {
                           if (bgRunning) {
-                            await stopMechanicBackgroundLocation();
+                            await pauseMechanicBackgroundLocation();
                             setBgRunning(false);
                           } else {
-                            const result = await startMechanicBackgroundLocation({
-                              userId,
-                              title: c('mechanic.bg_notification_title'),
-                              body: c('mechanic.bg_notification_body'),
-                            });
-                            if (result.started) {
-                              setBgRunning(true);
-                            } else if (result.reason === 'permission_denied') {
-                              setLocationNotice('bg_denied');
-                            } else if (result.reason === 'unsupported') {
-                              setLocationNotice('bg_unsupported');
-                            } else {
-                              setLocationNotice('failed');
-                            }
+                            await startBackgroundLocation();
                           }
                         })
                       }
@@ -964,30 +1002,13 @@ export function Mechanic({
           {!loading && profile && isVerified && !error && !profile.isOnline && (
             <Card>
               <Text style={styles.mutedText}>{c('mechanic.go_online_to_browse')}</Text>
+              <Text style={styles.mutedText}>{c('mechanic.location_sharing_notice')}</Text>
               {isVerified && (
                 <Button
                   title={c('mechanic.go_online')}
                   variant="accent"
                   disabled={busy}
-                  onPress={() =>
-                    void run(async () => {
-                      const updated = await api(
-                        '/mechanics/me/availability',
-                        { isOnline: true },
-                        'PATCH',
-                      );
-                      if (!isMechanicProfile(updated)) throw new Error('Invalid server response');
-                      setProfile(updated);
-                      try {
-                        await publishCurrentMechanicLocation(api);
-                        setLocationNotice('updated');
-                      } catch (e) {
-                        if (e instanceof ApiError && e.status === 401) throw e;
-                        setLocationNotice('failed');
-                      }
-                      await loadAll();
-                    })
-                  }
+                  onPress={() => void run(goOnline)}
                 />
               )}
             </Card>

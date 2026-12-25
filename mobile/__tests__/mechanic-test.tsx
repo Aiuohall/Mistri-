@@ -7,7 +7,9 @@ import { MapProvider } from '../src/map/map-provider';
 import { Mechanic } from '../src/mechanic';
 import {
   isMechanicBackgroundLocationRunning,
+  pauseMechanicBackgroundLocation,
   publishCurrentMechanicLocation,
+  resumeMechanicBackgroundLocation,
   startMechanicBackgroundLocation,
   stopMechanicBackgroundLocation,
 } from '../src/mechanic-location';
@@ -25,7 +27,10 @@ jest.mock('../src/map/map-provider', () => ({
 }));
 
 jest.mock('../src/mechanic-location', () => ({
+  isBackgroundLocationSupported: jest.fn(() => true),
   isMechanicBackgroundLocationRunning: jest.fn(),
+  pauseMechanicBackgroundLocation: jest.fn(),
+  resumeMechanicBackgroundLocation: jest.fn(),
   publishCurrentMechanicLocation: jest.fn(),
   startMechanicBackgroundLocation: jest.fn(),
   stopMechanicBackgroundLocation: jest.fn(),
@@ -74,6 +79,8 @@ beforeEach(() => {
     .mockResolvedValue({ locationUpdatedAt: '2026-11-25T10:05:00.000Z' });
   jest.mocked(startMechanicBackgroundLocation).mockResolvedValue({ started: true });
   jest.mocked(stopMechanicBackgroundLocation).mockResolvedValue(undefined);
+  jest.mocked(pauseMechanicBackgroundLocation).mockResolvedValue(undefined);
+  jest.mocked(resumeMechanicBackgroundLocation).mockResolvedValue(false);
 });
 
 async function renderMechanic(api: jest.Mock, expired = jest.fn()) {
@@ -146,14 +153,18 @@ it('switches online/offline, manages background tracking, and stops tracking bef
   await fireEvent.press(ui.getByRole('button', { name: 'Profile & status' }));
   await waitFor(() => expect(ui.getByText('Status: Offline')).toBeOnTheScreen());
 
-  await fireEvent.press(ui.getByRole('button', { name: 'Go online' }));
-  await waitFor(() => expect(ui.getByText('Status: Online')).toBeOnTheScreen());
-  expect(publishCurrentMechanicLocation).toHaveBeenCalledTimes(1);
+  expect(
+    ui.getByText(
+      'While you are online, Mistri shares your location, even when the app is in the background. Going offline stops it.',
+    ),
+  ).toBeOnTheScreen();
 
   jest
     .mocked(startMechanicBackgroundLocation)
     .mockResolvedValueOnce({ started: false, reason: 'permission_denied' });
-  await fireEvent.press(ui.getByRole('button', { name: 'Enable background location' }));
+  await fireEvent.press(ui.getByRole('button', { name: 'Go online' }));
+  await waitFor(() => expect(ui.getByText('Status: Online')).toBeOnTheScreen());
+  expect(publishCurrentMechanicLocation).toHaveBeenCalledTimes(1);
   await waitFor(() =>
     expect(
       ui.getByText(
@@ -162,10 +173,17 @@ it('switches online/offline, manages background tracking, and stops tracking bef
     ).toBeOnTheScreen(),
   );
 
+  jest.mocked(isMechanicBackgroundLocationRunning).mockResolvedValue(true);
   await fireEvent.press(ui.getByRole('button', { name: 'Enable background location' }));
   await waitFor(() =>
     expect(ui.getByText('Background location tracking is active.')).toBeOnTheScreen(),
   );
+
+  await fireEvent.press(ui.getByRole('button', { name: 'Stop background location' }));
+  await waitFor(() =>
+    expect(ui.getByRole('button', { name: 'Enable background location' })).toBeOnTheScreen(),
+  );
+  expect(pauseMechanicBackgroundLocation).toHaveBeenCalledTimes(1);
 
   await fireEvent.press(ui.getByRole('button', { name: 'Go offline' }));
   await waitFor(() => expect(ui.getByText('Status: Offline')).toBeOnTheScreen());
@@ -382,4 +400,40 @@ it('shows how far away each available job is, and asks for a location when unkno
   await waitFor(() => expect(ui.getByText('About 500 m away')).toBeOnTheScreen());
   expect(ui.getByText('About 2.5 km away')).toBeOnTheScreen();
   expect(ui.getByText('Update your location to see the distance')).toBeOnTheScreen();
+});
+
+it('starts background sharing on going online even when the first reading fails', async () => {
+  let isOnline = false;
+  const api = jest.fn(async (path: string, body?: { isOnline?: boolean }) => {
+    if (path === '/mechanics/me/availability') isOnline = Boolean(body?.isOnline);
+    if (path.startsWith('/mechanics/me')) return { ...profile, isOnline };
+    return [];
+  });
+  jest.mocked(publishCurrentMechanicLocation).mockRejectedValue(new ApiError(400));
+
+  const ui = await renderMechanic(api);
+  await waitFor(() => expect(ui.getByRole('button', { name: 'Go online' })).toBeOnTheScreen());
+  jest.mocked(isMechanicBackgroundLocationRunning).mockResolvedValue(true);
+  await fireEvent.press(ui.getByRole('button', { name: 'Go online' }));
+  await waitFor(() =>
+    expect(startMechanicBackgroundLocation).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'mechanic-1' }),
+    ),
+  );
+});
+
+it('resumes background sharing when a mechanic who is still online opens the app', async () => {
+  jest.mocked(resumeMechanicBackgroundLocation).mockResolvedValue(true);
+  jest.mocked(isMechanicBackgroundLocationRunning).mockResolvedValue(true);
+  const api = jest.fn(async (path: string) =>
+    path === '/mechanics/me' ? { ...profile, isOnline: true } : [],
+  );
+
+  const ui = await renderMechanic(api);
+  await waitFor(() => expect(resumeMechanicBackgroundLocation).toHaveBeenCalledTimes(1));
+  await fireEvent.press(ui.getByRole('button', { name: 'Profile & status' }));
+  await waitFor(() =>
+    expect(ui.getByText('Background location tracking is active.')).toBeOnTheScreen(),
+  );
+  expect(startMechanicBackgroundLocation).not.toHaveBeenCalled();
 });
