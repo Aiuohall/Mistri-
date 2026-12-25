@@ -251,3 +251,22 @@ details {
   background: #f6f7f3;
   padding: 1rem;
 }
+[aria-busy='true'] {
+  cursor: progress;
+}
+.loading {
+  margin-left: 0.5rem;
+  font-size: 0.85rem;
+  color: #47795d;
+}
+.signing-out {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  background: #f6f7f3;
+  color: #202c29;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
