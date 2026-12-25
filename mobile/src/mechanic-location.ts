@@ -5,9 +5,16 @@ import * as SecureStore from 'expo-secure-store';
 import { ApiError, createApi, isLocationUpdateResult, isValidCoordinate } from './api';
 import type { LocationUpdateResult } from './api';
 import { apiUrl, auth } from './auth';
+import {
+  isLocationSyncDue,
+  markLocationSyncFailed,
+  recordLocationSync,
+  resetLocationSync,
+} from './location-sync';
 
 export const MECHANIC_LOCATION_TASK = 'MISTRI_MECHANIC_BACKGROUND_LOCATION';
 const TRACKING_OWNER_KEY = 'mistri.mechanicLocationOwner';
+const TRACKING_PAUSED_KEY = 'mistri.mechanicLocationPaused';
 const secureStoreOptions: SecureStore.SecureStoreOptions | undefined =
   Platform.OS === 'ios' && typeof SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY === 'number'
     ? { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }
@@ -15,6 +22,12 @@ const secureStoreOptions: SecureStore.SecureStoreOptions | undefined =
 
 export type BackgroundLocationStartResult =
   { started: true } | { started: false; reason: 'unsupported' | 'permission_denied' | 'failed' };
+
+type TrackingNotification = {
+  userId: string;
+  title: string;
+  body: string;
+};
 
 type LocationTaskPayload = {
   locations?: Location.LocationObject[];
@@ -27,6 +40,8 @@ if (Platform.OS !== 'web' && typeof TaskManager.defineTask === 'function') {
       const latest = data.locations[data.locations.length - 1];
       const { latitude, longitude } = latest.coords;
       if (!isValidCoordinate(latitude, longitude)) return;
+      const coordinate = { latitude, longitude };
+      if (!isLocationSyncDue(coordinate)) return;
       const trackingOwner = await SecureStore.getItemAsync(TRACKING_OWNER_KEY);
       if (!trackingOwner) return;
       const api = createApi(apiUrl, async () => {
@@ -36,9 +51,13 @@ if (Platform.OS !== 'web' && typeof TaskManager.defineTask === 'function') {
           ? session.access_token
           : undefined;
       });
+      // Another reading may have been sent while the owner was being read.
+      if (!isLocationSyncDue(coordinate)) return;
+      recordLocationSync(coordinate);
       try {
-        await api('/mechanics/me/location', { latitude, longitude }, 'PUT');
+        await api('/mechanics/me/location', coordinate, 'PUT');
       } catch (failure) {
+        if (!(failure instanceof ApiError) || failure.status !== 400) markLocationSyncFailed();
         if (
           failure instanceof ApiError &&
           failure.status === 403 &&
@@ -67,11 +86,10 @@ export async function isMechanicBackgroundLocationRunning(): Promise<boolean> {
   }
 }
 
-export async function startMechanicBackgroundLocation(notification: {
-  userId: string;
-  title: string;
-  body: string;
-}): Promise<BackgroundLocationStartResult> {
+/** Asks for permission if needed. Call it from an action the mechanic took, such as going online. */
+export async function startMechanicBackgroundLocation(
+  notification: TrackingNotification,
+): Promise<BackgroundLocationStartResult> {
   if (!isBackgroundLocationSupported()) {
     return { started: false, reason: 'unsupported' };
   }
@@ -80,33 +98,15 @@ export async function startMechanicBackgroundLocation(notification: {
     if (!foreground.granted) {
       return { started: false, reason: 'permission_denied' };
     }
-    const background = await Location.requestBackgroundPermissionsAsync();
-    if (!background.granted) {
-      return { started: false, reason: 'permission_denied' };
+    // Android shares through a visible foreground service, which needs no "all the time" access.
+    if (Platform.OS === 'ios') {
+      const background = await Location.requestBackgroundPermissionsAsync();
+      if (!background.granted) {
+        return { started: false, reason: 'permission_denied' };
+      }
     }
-    const alreadyRunning = await Location.hasStartedLocationUpdatesAsync(MECHANIC_LOCATION_TASK);
-    await SecureStore.setItemAsync(TRACKING_OWNER_KEY, notification.userId, secureStoreOptions);
-    if (!alreadyRunning) {
-      await Location.startLocationUpdatesAsync(MECHANIC_LOCATION_TASK, {
-        accuracy: Location.Accuracy.Balanced,
-        timeInterval: 15_000,
-        distanceInterval: 50,
-        deferredUpdatesInterval: 15_000,
-        deferredUpdatesDistance: 50,
-        showsBackgroundLocationIndicator: true,
-        ...(Platform.OS === 'ios'
-          ? {
-              activityType: Location.ActivityType.AutomotiveNavigation,
-              pausesUpdatesAutomatically: false,
-            }
-          : {
-              foregroundService: {
-                notificationTitle: notification.title,
-                notificationBody: notification.body,
-              },
-            }),
-      });
-    }
+    await SecureStore.deleteItemAsync(TRACKING_PAUSED_KEY);
+    await beginTracking(notification);
     return { started: true };
   } catch {
     await stopMechanicBackgroundLocation();
@@ -114,7 +114,63 @@ export async function startMechanicBackgroundLocation(notification: {
   }
 }
 
+/**
+ * Restarts sharing for a mechanic who is still online when the app opens, for example after the
+ * phone restarted. Never asks for permission, and respects a mechanic who turned sharing off.
+ */
+export async function resumeMechanicBackgroundLocation(
+  notification: TrackingNotification,
+): Promise<boolean> {
+  if (!isBackgroundLocationSupported()) return false;
+  try {
+    if (await SecureStore.getItemAsync(TRACKING_PAUSED_KEY)) return false;
+    if (!(await Location.getForegroundPermissionsAsync()).granted) return false;
+    if (Platform.OS === 'ios' && !(await Location.getBackgroundPermissionsAsync()).granted) {
+      return false;
+    }
+    await beginTracking(notification);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Stops sharing in the background until the mechanic turns it on or goes online again. */
+export async function pauseMechanicBackgroundLocation(): Promise<void> {
+  try {
+    await SecureStore.setItemAsync(TRACKING_PAUSED_KEY, '1', secureStoreOptions);
+  } finally {
+    await stopMechanicBackgroundLocation();
+  }
+}
+
+async function beginTracking(notification: TrackingNotification): Promise<void> {
+  await SecureStore.setItemAsync(TRACKING_OWNER_KEY, notification.userId, secureStoreOptions);
+  // No distance filter: it would silence a parked phone. location-sync.ts limits what is sent.
+  // Starting a running task again only updates its options, including those from older versions.
+  await Location.startLocationUpdatesAsync(MECHANIC_LOCATION_TASK, {
+    accuracy: Location.Accuracy.Balanced,
+    timeInterval: 15_000,
+    distanceInterval: 0,
+    deferredUpdatesInterval: 0,
+    deferredUpdatesDistance: 0,
+    showsBackgroundLocationIndicator: true,
+    ...(Platform.OS === 'ios'
+      ? {
+          activityType: Location.ActivityType.AutomotiveNavigation,
+          pausesUpdatesAutomatically: false,
+        }
+      : {
+          foregroundService: {
+            notificationTitle: notification.title,
+            notificationBody: notification.body,
+          },
+        }),
+  });
+}
+
 export async function stopMechanicBackgroundLocation(): Promise<void> {
+  resetLocationSync();
   if (!isBackgroundLocationSupported()) return;
   try {
     await SecureStore.deleteItemAsync(TRACKING_OWNER_KEY);
@@ -149,5 +205,6 @@ export async function publishCurrentMechanicLocation(
   if (!isLocationUpdateResult(result)) {
     throw new Error('Invalid server response');
   }
+  recordLocationSync({ latitude, longitude });
   return result;
 }
