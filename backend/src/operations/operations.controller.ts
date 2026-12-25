@@ -57,6 +57,9 @@ class TransferQuery extends QueueQuery {
 class StaffQueueQuery extends QueueQuery {
   @IsOptional() @IsString() @MaxLength(20) status?: string;
 }
+class AccountQuery extends StaffQueueQuery {
+  @IsOptional() @IsString() @MaxLength(120) q?: string;
+}
 class AuditQuery {
   @IsIn(['verification', 'support', 'finance']) scope!: StaffScope;
   @IsOptional() @Matches(/^[1-9][0-9]{0,17}$/) before?: string;
@@ -67,6 +70,8 @@ class DecisionDto implements Decision {
   @IsUUID() commandId!: string;
   @Matches(/\S/) @MaxLength(500) reason!: string;
   @IsInt() @Min(0) @Max(2147483647) version!: number;
+  /** Penalty size in paisa. */
+  @IsOptional() @IsInt() @Min(100) @Max(10_000_000) amount?: number;
 }
 
 @Controller('operations')
@@ -137,6 +142,11 @@ export class OperationsController {
   @Header('Cache-Control', 'private, no-store')
   profiles(@CurrentAuthUser() user: AuthenticatedIdentity, @Query() q: StaffQueueQuery) {
     return this.operations.queue(user.id, 'profiles', q.status ?? 'pending', q.after);
+  }
+  @Get('accounts')
+  @Header('Cache-Control', 'private, no-store')
+  accounts(@CurrentAuthUser() user: AuthenticatedIdentity, @Query() q: AccountQuery) {
+    return this.operations.accounts(user.id, q.status ?? 'all', q.q?.trim(), q.after);
   }
   @Get('audit')
   audit(@CurrentAuthUser() user: AuthenticatedIdentity, @Query() q: AuditQuery) {
