@@ -156,6 +156,9 @@ describe('API response validation', () => {
     expect(isNearbyMechanic({ ...nearby, distanceMeters: -5 })).toBe(false);
     expect(isLocationUpdateResult({ locationUpdatedAt: '2026-11-25T10:00:00.000Z' })).toBe(true);
     expect(isAvailableJob(available)).toBe(true);
+    expect(isAvailableJob({ ...available, distanceMeters: 2500 })).toBe(true);
+    expect(isAvailableJob({ ...available, distanceMeters: null })).toBe(true);
+    expect(isAvailableJob({ ...available, distanceMeters: -5 })).toBe(false);
     expect(isAvailableJob({ ...available, latitude: 23.75 })).toBe(false);
     expect(
       isAvailableJob({

@@ -24,6 +24,8 @@ const DEFAULT_NEARBY_RADIUS_METERS = 50_000;
 const NEARBY_RESULTS_LIMIT = 20;
 const MINIMUM_LOCATION_UPDATE_INTERVAL_SECONDS = 15;
 const MINIMUM_LOCATION_UPDATE_DISTANCE_METERS = 50;
+/** Lets a mechanic waiting in one place stay visible in nearby searches. */
+const STATIONARY_LOCATION_UPDATE_INTERVAL_SECONDS = 90;
 const STALE_LOCATION_MAX_AGE_MINUTES = 15;
 
 interface NearbyMechanicRow {
@@ -141,6 +143,7 @@ export class MechanicsService {
                 ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography
               ) >= $5
             )
+            OR "location_updated_at" <= NOW() - ($6 * INTERVAL '1 second')
           )
         RETURNING "location_updated_at"
         ) SELECT "location_updated_at" FROM changed
@@ -151,13 +154,14 @@ export class MechanicsService {
         userId,
         MINIMUM_LOCATION_UPDATE_INTERVAL_SECONDS,
         MINIMUM_LOCATION_UPDATE_DISTANCE_METERS,
+        STATIONARY_LOCATION_UPDATE_INTERVAL_SECONDS,
       ],
     );
 
     const locationUpdate = rows[0];
     if (!locationUpdate) {
       throw new BadRequestException(
-        'Location updates require at least 15 seconds and 50 metres of movement.',
+        'Location updates require at least 15 seconds and 50 metres of movement, or 90 seconds in one place.',
       );
     }
 

@@ -22,6 +22,7 @@ import type {
   ServiceRequestResponse,
 } from './dto/service-request.response';
 import type { TransitionServiceRequestDto } from './dto/transition-service-request.dto';
+import { AVAILABLE_JOB_DISTANCE_STEP_METERS, AVAILABLE_JOB_RADIUS_METERS } from './job-radius';
 import { MechanicServiceRequestAction } from './mechanic-service-request-action.enum';
 import { ServiceRequest } from './service-request.entity';
 import { ServiceRequestStatus } from './service-request-status.enum';
@@ -65,6 +66,10 @@ interface ServiceRequestRow {
   updated_at: Date | string;
 }
 
+interface AvailableRequestRow extends ServiceRequestRow {
+  distance_meters: number | string | null;
+}
+
 interface UpdatedRequestRow {
   id: string;
 }
@@ -93,8 +98,7 @@ const MECHANIC_TRANSITIONS: Record<MechanicServiceRequestAction, MechanicTransit
   },
 };
 
-const REQUEST_SELECT = `
-  SELECT
+const REQUEST_COLUMNS = `
     sr."id",
     sr."vehicle_id",
     sr."commission_bps",
@@ -134,10 +138,15 @@ const REQUEST_SELECT = `
     sr."cancelled_at",
     sr."created_at",
     sr."updated_at"
+`;
+
+const REQUEST_SOURCE = `
   FROM "service_requests" sr
   INNER JOIN "vehicles" v ON v."id" = sr."vehicle_id"
   LEFT JOIN "mechanics" m ON m."user_id" = sr."mechanic_id"
 `;
+
+const REQUEST_SELECT = `SELECT ${REQUEST_COLUMNS} ${REQUEST_SOURCE}`;
 
 @Injectable()
 export class ServiceRequestsService {
@@ -217,12 +226,29 @@ export class ServiceRequestsService {
       throw new BadRequestException('Go online before browsing service requests.');
     }
 
-    const rows = await this.serviceRequestsRepository.query<ServiceRequestRow[]>(
-      `${REQUEST_SELECT}
+    // Use the last known location however old it is: a parked mechanic sends no updates.
+    // Without any location, show every open request rather than hide work from the mechanic.
+    const rows = await this.serviceRequestsRepository.query<AvailableRequestRow[]>(
+      `SELECT ${REQUEST_COLUMNS},
+         CASE WHEN viewer."current_location" IS NOT NULL THEN
+           GREATEST(CEIL(ST_Distance(sr."location", viewer."current_location") / $3::float8), 1)
+             * $3::float8
+         END AS "distance_meters"
+       ${REQUEST_SOURCE}
+       INNER JOIN "mechanics" viewer ON viewer."user_id" = $1
        WHERE sr."status" = 'open'
-       ORDER BY sr."created_at" ASC
-       LIMIT $1`,
-      [REQUESTS_PAGE_SIZE],
+         AND (
+           viewer."current_location" IS NULL
+           OR ST_DWithin(sr."location", viewer."current_location", $2)
+         )
+       ORDER BY "distance_meters" ASC, sr."created_at" ASC
+       LIMIT $4`,
+      [
+        mechanicId,
+        AVAILABLE_JOB_RADIUS_METERS,
+        AVAILABLE_JOB_DISTANCE_STEP_METERS,
+        REQUESTS_PAGE_SIZE,
+      ],
     );
 
     return rows.map((row) => this.toAvailableResponse(row));
@@ -433,7 +459,7 @@ export class ServiceRequestsService {
     );
   }
 
-  private toAvailableResponse(row: ServiceRequestRow): AvailableServiceRequestResponse {
+  private toAvailableResponse(row: AvailableRequestRow): AvailableServiceRequestResponse {
     return {
       id: row.id,
       status: ServiceRequestStatus.OPEN,
@@ -447,6 +473,7 @@ export class ServiceRequestsService {
         productionYear:
           row.vehicle_production_year === null ? null : Number(row.vehicle_production_year),
       },
+      distanceMeters: row.distance_meters == null ? null : Number(row.distance_meters),
       createdAt: this.toIsoString(row.created_at),
     };
   }

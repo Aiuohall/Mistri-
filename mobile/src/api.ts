@@ -77,6 +77,8 @@ export type AvailableJob = {
     label: string;
     type: string;
   };
+  /** Approximate. Null without a mechanic location; absent from older API versions. */
+  distanceMeters?: number | null;
   createdAt: string;
 };
 
@@ -312,6 +314,8 @@ export function isAvailableJob(value: unknown): value is AvailableJob {
     Boolean(vehicle) &&
     typeof vehicle?.label === 'string' &&
     typeof vehicle?.type === 'string' &&
+    (j.distanceMeters == null ||
+      (Number.isFinite(j.distanceMeters) && Number(j.distanceMeters) >= 0)) &&
     j.latitude === undefined &&
     j.longitude === undefined &&
     vehicle?.registrationNumber === undefined

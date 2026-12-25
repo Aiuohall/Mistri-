@@ -76,6 +76,14 @@ export class AvailableServiceRequestResponse {
   @ApiProperty({ type: AvailableRequestVehicleResponse })
   vehicle!: AvailableRequestVehicleResponse;
 
+  @ApiProperty({
+    description: 'Approximate distance in 500 m steps, or null if the mechanic has no location.',
+    example: 2500,
+    nullable: true,
+    type: Number,
+  })
+  distanceMeters!: number | null;
+
   @ApiProperty({ format: 'date-time' })
   createdAt!: string;
 }

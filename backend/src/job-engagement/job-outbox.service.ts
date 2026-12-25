@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import type { DataSource } from 'typeorm';
+import { AVAILABLE_JOB_RADIUS_METERS } from '../service-requests/job-radius';
 import { JobEventsGateway } from './job-events.gateway';
 
 interface Invalidation {
@@ -137,7 +138,14 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
     summary: { serviceType: string; vehicleLabel: string; vehicleType: string },
   ): Promise<void> {
     const onlineMechanics = await this.db.query<Array<{ user_id: string }>>(
-      `SELECT user_id FROM mechanics WHERE is_online = true`,
+      `
+      SELECT m.user_id
+      FROM mechanics m
+      JOIN service_requests r ON r.id = $1
+      WHERE m.is_online = true
+        AND (m.current_location IS NULL OR ST_DWithin(r.location, m.current_location, $2))
+    `,
+      [requestId, AVAILABLE_JOB_RADIUS_METERS],
     );
     if (!onlineMechanics.length) return;
     const mechanicIds = onlineMechanics.map((row) => row.user_id);
@@ -152,10 +160,10 @@ export class JobOutbox implements OnApplicationBootstrap, OnApplicationShutdown 
       `
       SELECT DISTINCT pi.token
       FROM push_installations pi
-      JOIN mechanics m ON m.user_id = pi.user_id
-      WHERE m.is_online = true
+      WHERE pi.user_id = ANY($1::uuid[])
         AND pi.last_seen_at > now() - interval '7 days'
     `,
+      [mechanicIds],
     );
     if (!installations.length) return;
 
