@@ -224,6 +224,14 @@ it.each([
     const action = cancellable ? 'Cancel request' : 'Confirm cash paid';
     await fireEvent.press(ui.getByRole('button', { name: action }));
     expect(api).not.toHaveBeenCalledWith(expect.stringContaining('/request-1/'), {});
+    const asksWhy = cancellable && status !== 'open';
+    const atPickup = status === 'arrived' || status === 'in_progress';
+    expect(Boolean(ui.queryByText('Why are you cancelling?'))).toBe(asksWhy);
+    expect(Boolean(ui.queryByText(/support team may call you both/))).toBe(atPickup);
+    if (asksWhy) {
+      expect(ui.getAllByRole('button', { name: action }).at(-1)!).toBeDisabled();
+      await fireEvent.press(ui.getByText('The mechanic asked me to cancel'));
+    }
     // The dialog repeats "Cancel request", so its button is the last one.
     await fireEvent.press(
       ui.getAllByRole('button', { name: cancellable ? action : 'Confirm' }).at(-1)!,
@@ -231,7 +239,7 @@ it.each([
     await waitFor(() => expect(ui.getByText(cancellable ? 'cancelled' : 'paid')).toBeOnTheScreen());
     expect(api).toHaveBeenCalledWith(
       '/service-requests/request-1/' + (cancellable ? 'cancel' : 'confirm-cash-payment'),
-      {},
+      asksWhy ? { reason: 'mechanic_asked' } : {},
     );
   } else {
     expect(ui.queryByRole('button', { name: 'Cancel request' })).toBeNull();

@@ -109,6 +109,15 @@ function unfinishedJob(jobs: Job[], vehicleId: string): Job | undefined {
   return jobs.find((job) => job.vehicle.id === vehicleId && !isHistoryJob(job));
 }
 
+const cancelReasons = [
+  'mechanic_asked',
+  'taking_too_long',
+  'price_too_high',
+  'no_longer_needed',
+  'other',
+] as const;
+type CancelReason = (typeof cancelReasons)[number];
+
 export function Customer({
   api,
   expired,
@@ -146,6 +155,8 @@ export function Customer({
     job: Job;
     action: 'cancel' | 'confirm-cash-payment';
   } | null>(null);
+  const [cancelReason, setCancelReason] = useState<CancelReason | null>(null);
+  const needsCancelReason = confirm?.action === 'cancel' && confirm.job.status !== 'open';
   const locationAttempt = useRef(0);
   const { coordinate: liveNearbyCoord } = useLiveLocation(tab === 'nearby' && Boolean(nearbyPoint));
   const displayedNearbyPoint = liveNearbyCoord ?? nearbyPoint;
@@ -396,7 +407,10 @@ export function Customer({
               size="sm"
               style={customerStyles.cardAction}
               disabled={busy}
-              onPress={() => setConfirm({ job: j, action: 'cancel' })}
+              onPress={() => {
+                setCancelReason(null);
+                setConfirm({ job: j, action: 'cancel' });
+              }}
             />
           )}
         </View>
@@ -897,7 +911,10 @@ export function Customer({
           void run(async () => {
             let changed = false;
             try {
-              await api('/service-requests/' + encodeURIComponent(job.id) + '/' + action, {});
+              await api(
+                '/service-requests/' + encodeURIComponent(job.id) + '/' + action,
+                action === 'cancel' && cancelReason ? { reason: cancelReason } : {},
+              );
             } catch (e) {
               if (!(e instanceof ApiError && e.status === 409)) throw e;
               changed = true;
@@ -908,12 +925,33 @@ export function Customer({
           });
         }}
         onCancel={() => setConfirm(null)}
-      />
+        confirmDisabled={needsCancelReason && !cancelReason}
+      >
+        {needsCancelReason && (
+          <View style={customerStyles.reasonList}>
+            <Text style={styles.bodyText}>{c('customer.cancel_reason_question')}</Text>
+            {cancelReasons.map((reason) => (
+              <SelectChip
+                key={reason}
+                title={c(`customer.cancel_reason_${reason}`)}
+                selected={cancelReason === reason}
+                onPress={() => setCancelReason(reason)}
+              />
+            ))}
+            {['arrived', 'in_progress'].includes(confirm.job.status) && (
+              <Text style={styles.mutedText}>{c('customer.cancel_review_notice')}</Text>
+            )}
+          </View>
+        )}
+      </ConfirmModal>
     </Screen>
   );
 }
 
 const customerStyles = StyleSheet.create({
+  reasonList: {
+    gap: 8,
+  },
   hero: {
     backgroundColor: palette.ink,
     borderRadius: 18,

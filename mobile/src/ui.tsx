@@ -367,9 +367,11 @@ export function ConfirmModal({
   cancelLabel,
   confirmVariant = 'primary',
   disabled = false,
+  confirmDisabled = false,
+  children,
   onConfirm,
   onCancel,
-}: {
+}: PropsWithChildren<{
   visible: boolean;
   title: string;
   detail?: string;
@@ -377,9 +379,10 @@ export function ConfirmModal({
   cancelLabel: string;
   confirmVariant?: ButtonVariant;
   disabled?: boolean;
+  confirmDisabled?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
-}) {
+}>) {
   if (!visible) return null;
   return (
     <Modal
@@ -393,6 +396,7 @@ export function ConfirmModal({
         <View style={styles.modalCard}>
           <Text style={styles.modalTitle}>{title}</Text>
           {detail && <Text style={styles.modalDetail}>{detail}</Text>}
+          {children}
           <View style={styles.modalActions}>
             <Button
               title={cancelLabel}
@@ -404,7 +408,7 @@ export function ConfirmModal({
             <Button
               title={confirmLabel}
               variant={confirmVariant}
-              disabled={disabled}
+              disabled={disabled || confirmDisabled}
               style={styles.modalBtn}
               onPress={onConfirm}
             />

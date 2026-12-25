@@ -24,6 +24,7 @@ import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { SupabaseAuthGuard } from '../auth/supabase-auth.guard';
 import { UserRole } from '../users/user-role.enum';
+import { CancelServiceRequestDto } from './dto/cancel-service-request.dto';
 import { CreateServiceRequestDto } from './dto/create-service-request.dto';
 import {
   AvailableServiceRequestResponse,
@@ -120,13 +121,15 @@ export class ServiceRequestsController {
   @Roles(UserRole.CUSTOMER)
   @UseGuards(RolesGuard)
   @ApiOperation({ summary: 'Cancel a service request that is not completed yet' })
+  @ApiBody({ type: CancelServiceRequestDto, required: false })
   @ApiConflictResponse({ description: 'The request can no longer be cancelled.' })
   @ApiOkResponse({ type: ServiceRequestResponse })
   cancel(
     @CurrentAuthUser() identity: AuthenticatedIdentity,
     @Param('requestId', ParseUUIDPipe) requestId: string,
+    @Body() dto: CancelServiceRequestDto,
   ): Promise<ServiceRequestResponse> {
-    return this.serviceRequestsService.cancel(identity.id, requestId);
+    return this.serviceRequestsService.cancel(identity.id, requestId, dto.reason);
   }
 
   @Post(':requestId/confirm-cash-payment')

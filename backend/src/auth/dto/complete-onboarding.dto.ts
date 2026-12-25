@@ -55,6 +55,13 @@ export class CompleteOnboardingDto {
   @Length(2, 120)
   cityArea!: string;
 
+  /** Optional because app versions before the terms screen do not send it. */
+  @ApiPropertyOptional({ example: '2026-12-26' })
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  acceptedTermsVersion?: string;
+
   @ApiPropertyOptional({ example: 'Rahim Auto Care' })
   @ValidateIf((o: CompleteOnboardingDto) => o.role === UserRole.MECHANIC)
   @Transform(trimString)

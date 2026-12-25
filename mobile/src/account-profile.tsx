@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { ApiError, readProfileChange, type UserProfileSummary, type createApi } from './api';
 import { Avatar, pickAvatar } from './avatar';
+import { TermsText } from './terms';
 import {
   Button,
   Card,
@@ -49,6 +50,7 @@ export function AccountProfile({
   const [photoError, setPhotoError] = useState(false);
   const change = profile.profileChange;
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [showTerms, setShowTerms] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -269,6 +271,13 @@ export function AccountProfile({
           />
         )}
         {push?.failed && <Notice>{c('engagement.push_unavailable')}</Notice>}
+        <Button
+          title={c(showTerms ? 'terms.hide' : 'terms.show')}
+          variant="secondary"
+          icon="document-text-outline"
+          onPress={() => setShowTerms((value) => !value)}
+        />
+        {showTerms && <TermsText role={profile.role === 'mechanic' ? 'mechanic' : 'customer'} />}
         <Button
           title={c('account.sign_out')}
           variant="secondary"

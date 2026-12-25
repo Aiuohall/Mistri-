@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import type { createApi, UserProfileSummary } from './api';
+import { TERMS_VERSION, TermsText } from './terms';
 import {
   Button,
   Card,
@@ -11,6 +12,7 @@ import {
   SelectChip,
   palette,
   styles,
+  useBackAction,
   useCopy,
 } from './ui';
 
@@ -37,7 +39,8 @@ export function Onboarding({
   onComplete: (profile: UserProfileSummary) => void;
 }) {
   const c = useCopy();
-  const [step, setStep] = useState<'role' | 'details'>('role');
+  const [step, setStep] = useState<'role' | 'details' | 'terms'>('role');
+  const [agreed, setAgreed] = useState(false);
   const [role, setRole] = useState<'customer' | 'mechanic'>('customer');
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -51,6 +54,12 @@ export function Onboarding({
   const [busy, setBusy] = useState(false);
   const [errorKey, setErrorKey] = useState<'validation' | 'save' | null>(null);
 
+  const goBack = () => {
+    setErrorKey(null);
+    setStep(step === 'terms' ? 'details' : 'role');
+  };
+  useBackAction(step === 'role' || busy ? null : goBack);
+
   function toggleService(item: string) {
     setServices((prev) =>
       prev.includes(item) ? prev.filter((value) => value !== item) : [...prev, item],
@@ -58,16 +67,15 @@ export function Onboarding({
     if (errorKey) setErrorKey(null);
   }
 
-  async function submit() {
-    if (busy) return;
+  /** The form as the API expects it, or null when a required field is missing or invalid. */
+  function buildPayload(): Record<string, unknown> | null {
     const trimmedName = fullName.trim();
     const trimmedPhone = phone.trim();
     const trimmedArea = cityArea.trim();
     const validPhone = /^[+\d][\d\s-]{7,23}$/.test(trimmedPhone);
 
     if (trimmedName.length < 2 || !validPhone || trimmedArea.length < 2) {
-      setErrorKey('validation');
-      return;
+      return null;
     }
 
     let payload: Record<string, unknown> = {
@@ -91,8 +99,7 @@ export function Onboarding({
         parsedExp > 60 ||
         services.length < 1
       ) {
-        setErrorKey('validation');
-        return;
+        return null;
       }
       payload = {
         ...payload,
@@ -105,10 +112,20 @@ export function Onboarding({
       };
     }
 
+    return payload;
+  }
+
+  async function submit() {
+    const payload = buildPayload();
+    if (busy || !agreed || !payload) return;
     setBusy(true);
     setErrorKey(null);
     try {
-      const saved = await api('/auth/onboarding', payload, 'POST');
+      const saved = await api(
+        '/auth/onboarding',
+        { ...payload, acceptedTermsVersion: TERMS_VERSION },
+        'POST',
+      );
       if (
         !saved ||
         typeof saved !== 'object' ||
@@ -121,9 +138,9 @@ export function Onboarding({
       onComplete({
         id: typeof record.id === 'string' ? record.id : '',
         email: typeof record.email === 'string' ? record.email : (email ?? null),
-        phone: typeof record.phone === 'string' ? record.phone : trimmedPhone,
-        fullName: typeof record.fullName === 'string' ? record.fullName : trimmedName,
-        cityArea: typeof record.cityArea === 'string' ? record.cityArea : trimmedArea,
+        phone: typeof record.phone === 'string' ? record.phone : phone.trim(),
+        fullName: typeof record.fullName === 'string' ? record.fullName : fullName.trim(),
+        cityArea: typeof record.cityArea === 'string' ? record.cityArea : cityArea.trim(),
         role: record.role,
         onboardingCompleted: true,
         walletSandbox: record.walletSandbox === true,
@@ -139,7 +156,7 @@ export function Onboarding({
     return (
       <Card style={onboardingStyles.card}>
         <View style={onboardingStyles.stepPill}>
-          <Text style={onboardingStyles.stepPillText}>1 / 2</Text>
+          <Text style={onboardingStyles.stepPillText}>1 / 3</Text>
         </View>
         <Heading>{c('onboarding.title')}</Heading>
         <Text style={styles.subtitle}>{c('onboarding.choose_role_subtitle')}</Text>
@@ -192,21 +209,59 @@ export function Onboarding({
     );
   }
 
+  if (step === 'terms') {
+    return (
+      <Card style={onboardingStyles.card}>
+        <View style={styles.rowBetween}>
+          <View style={onboardingStyles.stepPill}>
+            <Text style={onboardingStyles.stepPillText}>3 / 3</Text>
+          </View>
+          <Button
+            title={c('onboarding.back')}
+            variant="ghost"
+            size="sm"
+            disabled={busy}
+            onPress={goBack}
+          />
+        </View>
+        <Heading>{c('terms.title')}</Heading>
+        <Text style={styles.subtitle}>{c('terms.subtitle')}</Text>
+        <TermsText role={role} />
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityLabel={c('terms.agree')}
+          accessibilityState={{ checked: agreed, disabled: busy }}
+          disabled={busy}
+          onPress={() => setAgreed((value) => !value)}
+          style={[onboardingStyles.agreeRow, agreed && onboardingStyles.roleCardSelected]}
+        >
+          <Icon name={agreed ? 'checkbox' : 'square-outline'} size={26} />
+          <Text style={[styles.bodyText, onboardingStyles.agreeText]}>{c('terms.agree')}</Text>
+        </Pressable>
+        {errorKey === 'save' && <Notice>{c('onboarding.save_failed')}</Notice>}
+        <Button
+          title={c(
+            role === 'mechanic' ? 'onboarding.submit_mechanic' : 'onboarding.complete_customer',
+          )}
+          disabled={busy || !agreed}
+          onPress={() => void submit()}
+        />
+      </Card>
+    );
+  }
+
   return (
     <Card style={onboardingStyles.card}>
       <View style={styles.rowBetween}>
         <View style={onboardingStyles.stepPill}>
-          <Text style={onboardingStyles.stepPillText}>2 / 2</Text>
+          <Text style={onboardingStyles.stepPillText}>2 / 3</Text>
         </View>
         <Button
           title={c('onboarding.back')}
           variant="ghost"
           size="sm"
           disabled={busy}
-          onPress={() => {
-            setErrorKey(null);
-            setStep('role');
-          }}
+          onPress={goBack}
         />
       </View>
 
@@ -320,20 +375,37 @@ export function Onboarding({
       )}
 
       {errorKey === 'validation' && <Notice>{c('onboarding.validation_error')}</Notice>}
-      {errorKey === 'save' && <Notice>{c('onboarding.save_failed')}</Notice>}
-
       <Button
-        title={c(
-          role === 'mechanic' ? 'onboarding.submit_mechanic' : 'onboarding.complete_customer',
-        )}
-        disabled={busy}
-        onPress={() => void submit()}
+        title={c('onboarding.continue')}
+        onPress={() => {
+          if (!buildPayload()) {
+            setErrorKey('validation');
+            return;
+          }
+          setErrorKey(null);
+          // The terms differ by role, so agree again after any change.
+          setAgreed(false);
+          setStep('terms');
+        }}
       />
     </Card>
   );
 }
 
 const onboardingStyles = StyleSheet.create({
+  agreeRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 14,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: palette.border,
+  },
+  agreeText: {
+    flex: 1,
+    fontWeight: '700',
+  },
   card: {
     padding: 20,
     gap: 14,

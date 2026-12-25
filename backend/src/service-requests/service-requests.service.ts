@@ -16,6 +16,7 @@ import { MechanicProfile } from '../mechanics/mechanic-profile.entity';
 import { sandboxRate } from '../settlement/sandbox';
 import { Vehicle } from '../vehicles/vehicle.entity';
 import type { VehicleType } from '../vehicles/vehicle-type.enum';
+import type { CancelReason } from './dto/cancel-service-request.dto';
 import type { CreateServiceRequestDto } from './dto/create-service-request.dto';
 import type {
   AvailableServiceRequestResponse,
@@ -28,6 +29,9 @@ import { ServiceRequest } from './service-request.entity';
 import { ServiceRequestStatus } from './service-request-status.enum';
 
 const REQUESTS_PAGE_SIZE = 50;
+
+/** A mechanic this close to the pickup point has arrived, even if they never tapped Arrived. */
+const ARRIVAL_DISTANCE_METERS = 200;
 
 /** A vehicle can have one of these at a time, and its customer may still cancel it. */
 const UNFINISHED_STATUSES = [
@@ -360,20 +364,46 @@ export class ServiceRequestsService {
     return this.getForParticipant(mechanicId, requestId);
   }
 
-  async cancel(customerId: string, requestId: string): Promise<ServiceRequestResponse> {
+  /**
+   * Customers can always cancel unfinished work. Cancelling once the mechanic is there opens a
+   * case for support, because the work may have been done and paid for outside the app.
+   */
+  async cancel(
+    customerId: string,
+    requestId: string,
+    reason?: CancelReason,
+  ): Promise<ServiceRequestResponse> {
     const updated = await this.serviceRequestsRepository.query<UpdatedRequestRow[]>(
       `
         WITH changed AS (UPDATE "service_requests"
         SET
           "status" = 'cancelled',
+          "cancelled_from" = "status"::text,
+          "cancel_reason" = $4,
           "cancelled_at" = NOW(),
           "updated_at" = NOW()
         WHERE "id" = $1
           AND "customer_id" = $2
           AND "status"::text = ANY($3)
-        RETURNING "id") SELECT id FROM changed
+        RETURNING "id", "mechanic_id", "cancelled_from", "location"),
+        flagged AS (
+          INSERT INTO "operations_cases" ("request_id", "kind", "reason")
+          SELECT changed."id", 'cancellation',
+            CASE WHEN changed."cancelled_from" IN ('arrived', 'in_progress')
+              THEN 'Cancelled after the mechanic arrived'
+              ELSE 'Cancelled with the mechanic at the pickup point, not marked as arrived' END
+          FROM changed
+          INNER JOIN "mechanics" m ON m."user_id" = changed."mechanic_id"
+          WHERE changed."cancelled_from" IN ('arrived', 'in_progress')
+            OR (
+              ST_DWithin(changed."location", m."current_location", $5)
+              AND m."location_updated_at" >= NOW() - INTERVAL '15 minutes'
+            )
+          ON CONFLICT DO NOTHING
+        )
+        SELECT id FROM changed
       `,
-      [requestId, customerId, UNFINISHED_STATUSES],
+      [requestId, customerId, UNFINISHED_STATUSES, reason ?? null, ARRIVAL_DISTANCE_METERS],
     );
 
     if (!updated[0]) {

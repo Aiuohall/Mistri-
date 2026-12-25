@@ -12,6 +12,7 @@ This runbook defines the operational procedures, recovery drills, alert threshol
 | Customer pricing       | Cash paid directly to mechanic; zero customer surcharge                                                |
 | Wallet top-up matching | Finance staff matches every bKash reference + amount against provider statement daily before approving |
 | Review automation      | 1–3★ reviews auto-open a Support Operations alert; 4–5★ reviews auto-clear                             |
+| Cancelled job review   | Support calls the customer and mechanic about each flagged cancellation, then records the outcome      |
 | Dispute & refund rule  | Support opens/resolves disputes; Finance issues full commission refunds once with a written reason     |
 
 ## 2. Staff Accounts, Password Recovery & Revocation

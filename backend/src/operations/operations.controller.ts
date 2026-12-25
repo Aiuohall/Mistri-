@@ -124,6 +124,11 @@ export class OperationsController {
   disputes(@CurrentAuthUser() user: AuthenticatedIdentity, @Query() q: StaffQueueQuery) {
     return this.operations.queue(user.id, 'disputes', q.status ?? 'open', q.after);
   }
+  @Get('cancellations')
+  @Header('Cache-Control', 'private, no-store')
+  cancellations(@CurrentAuthUser() user: AuthenticatedIdentity, @Query() q: StaffQueueQuery) {
+    return this.operations.queue(user.id, 'cancellations', q.status ?? 'open', q.after);
+  }
   @Get('reports')
   reports(@CurrentAuthUser() user: AuthenticatedIdentity, @Query() q: StaffQueueQuery) {
     return this.operations.queue(user.id, 'reports', q.status ?? 'open', q.after);

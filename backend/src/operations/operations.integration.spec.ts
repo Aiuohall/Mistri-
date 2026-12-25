@@ -11,6 +11,9 @@ import { SupabaseJwtVerifier } from '../auth/supabase-jwt-verifier.service';
 import { SettlementService } from '../settlement/settlement.service';
 import { ManualBkashProvider } from '../settlement/topup-provider';
 import { SettlementController } from '../settlement/settlement.controller';
+import { ServiceRequest } from '../service-requests/service-request.entity';
+import { ServiceRequestsService } from '../service-requests/service-requests.service';
+import { Vehicle } from '../vehicles/vehicle.entity';
 import { OperationsController } from './operations.controller';
 import { OperationsService } from './operations.service';
 
@@ -107,6 +110,7 @@ const connection = process.env.MISTRI_PHASE9_TEST_DATABASE_URL;
         'mechanics',
         'reports',
         'disputes',
+        'cancellations',
         'profiles',
         'transfers',
         'audit?scope=support',
@@ -200,6 +204,91 @@ const connection = process.env.MISTRI_PHASE9_TEST_DATABASE_URL;
     expect((await users.findById(customer))?.fullName).toBe('Karim');
     expect(await users.latestProfileChange(customer)).toMatchObject({ status: 'rejected' });
   });
+  it('sends cancellations after arrival to support with contacts and follow-up signals', async () => {
+    const jobs = new ServiceRequestsService(
+      db.getRepository(ServiceRequest),
+      db.getRepository(Vehicle),
+      db.getRepository(MechanicProfile),
+    );
+    const buyer = randomUUID(),
+      garage = randomUUID();
+    await db.query(
+      `INSERT INTO users(id,role,full_name,phone) VALUES
+       ($1,'customer','Nadia','+8801755555555'),($2,'mechanic','Salam','+8801766666666')`,
+      [buyer, garage],
+    );
+    // About 100 m from the pickup point below.
+    await db.query(
+      `INSERT INTO mechanics(user_id,display_name,verification,is_online,current_location,location_updated_at)
+       VALUES($1,'Salam Garage','verified',true,ST_SetSRID(ST_MakePoint(90,23.0009),4326),now())`,
+      [garage],
+    );
+    const cancelled = async (from: string, latitude: number, assigned = true) => {
+      const [vehicle] = await db.query(
+        "INSERT INTO vehicles(customer_id,label,vehicle_type) VALUES($1,'Bike','motorcycle') RETURNING id",
+        [buyer],
+      );
+      const id = randomUUID();
+      await db.query(
+        `INSERT INTO service_requests(id,customer_id,vehicle_id,mechanic_id,service_type,description,location,status,accepted_at)
+         VALUES($1,$2,$3,$4,'flat_tire','Fixture',ST_SetSRID(ST_MakePoint(90,$5),4326),$6,CASE WHEN $4::uuid IS NULL THEN NULL ELSE now() END)`,
+        [id, buyer, vehicle.id, assigned ? garage : null, latitude, from],
+      );
+      await jobs.cancel(buyer, id, assigned ? 'mechanic_asked' : undefined);
+      return { id, vehicle: vehicle.id as string };
+    };
+    const unassigned = await cancelled('open', 23, false);
+    const farAway = await cancelled('en_route', 23.1);
+    const arrived = await cancelled('arrived', 23.1);
+    const neverTapped = await cancelled('en_route', 23);
+
+    const list = async (status = 'open') =>
+      (await (await request(staff, 'cancellations?status=' + status)).json()).items as Array<
+        Record<string, unknown> & { id: string; request_id: string }
+      >;
+    const find = async (id: string) => (await list()).find((item) => item.request_id === id);
+    expect(await find(unassigned.id)).toBeUndefined();
+    expect(await find(farAway.id)).toBeUndefined();
+    expect(await find(neverTapped.id)).toMatchObject({
+      title: 'Cancelled with the mechanic at the pickup point, not marked as arrived',
+      cancelled_from: 'en_route',
+    });
+    expect(await find(arrived.id)).toMatchObject({
+      title: 'Cancelled after the mechanic arrived',
+      cancelled_from: 'arrived',
+      cancel_reason: 'mechanic_asked',
+      customer_name: 'Nadia',
+      customer_phone: '+8801755555555',
+      mechanic_name: 'Salam Garage',
+      mechanic_phone: '+8801766666666',
+      requested_again: false,
+      still_waiting: true,
+      other_mechanic_flags: 1,
+      other_pair_flags: 1,
+    });
+    expect(await (await request(staff, 'alerts')).json()).toMatchObject({ openCancellations: 2 });
+
+    await db.query(
+      "UPDATE service_requests SET cancelled_at=now()-interval '31 minutes' WHERE id=$1",
+      [arrived.id],
+    );
+    expect(await find(arrived.id)).toMatchObject({ requested_again: false, still_waiting: false });
+    await jobs.create(buyer, {
+      vehicleId: neverTapped.vehicle,
+      serviceType: 'flat_tire',
+      description: 'Still flat',
+      latitude: 23,
+      longitude: 90,
+    });
+    expect(await find(neverTapped.id)).toMatchObject({ requested_again: true });
+
+    const path = 'decisions/' + (await find(arrived.id))!.id;
+    expect((await request(finance, path, cmd('resolve'))).status).toBe(403);
+    expect((await request(staff, path, cmd('hide'))).status).toBe(409);
+    expect((await request(staff, path, cmd('dismiss'))).status).toBe(201);
+    expect((await list('dismissed')).map((item) => item.request_id)).toContain(arrived.id);
+    expect(await find(neverTapped.id)).toMatchObject({ other_mechanic_flags: 0 });
+  });
   it('stores a small JPEG profile picture and refuses anything else', async () => {
     const users = new UsersService(db.getRepository(User));
     const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]).toString('base64');
@@ -249,9 +338,15 @@ const connection = process.env.MISTRI_PHASE9_TEST_DATABASE_URL;
         fullName: 'Rejected Mechanic',
         phone: '+8801700000099',
         cityArea: 'Dhaka',
+        acceptedTermsVersion: '2026-12-26',
         ...details,
       } as never,
     );
+    const [agreed] = await db.query(
+      'SELECT terms_version,terms_accepted_at FROM users WHERE id=$1',
+      [rejected],
+    );
+    expect(agreed).toEqual({ terms_version: '2026-12-26', terms_accepted_at: expect.any(Date) });
     expect(await stored()).toEqual({ verification: 'pending', version: 4 });
     expect((await request(staff, path, cmd('verify', 4))).status).toBe(201);
     // Saving again must not disturb an approved mechanic.
