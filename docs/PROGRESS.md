@@ -195,6 +195,7 @@
 - Name and phone changes wait in the **Profile changes** staff queue (support scope). Users can add a profile picture, stored as a JPEG of up to 64 KB.
 - Added a public landing page at `https://mistri.aiuohall.dev` with search metadata, `robots.txt` and a sitemap. Staff and account pages stay out of search results.
 - Version 0.5.0 adds native photo modules, so it needs a new app build and cannot be sent as an over-the-air update. Keyboard behaviour, the photo picker and password autofill still need a check on real phones.
+- Online mechanics only see, and are only alerted about, open requests within 10 km of their last known location, nearest first. Distances are rounded up to 500 m steps so they do not reveal the exact pickup point. A mechanic with no saved location still sees and is alerted about every open request.
 - The [Phase 10 guide](PHASE_10_SPEC.md) includes the Render/Vercel setup, deployment record, repeatable restore drill and remaining staging and pilot checks.
 
 ## Next checkpoint
