@@ -31,6 +31,9 @@ export interface Decision {
   reason: string;
 }
 
+/** How long a customer has to request help again before a cancellation looks like a bypass. */
+const REPEAT_REQUEST_MINUTES = 30;
+
 export function page<T extends { id: string }>(rows: T[]) {
   const items = rows.slice(0, 25);
   return { items, next: rows.length > 25 ? items[24]!.id : null };
@@ -45,17 +48,22 @@ export class OperationsService {
       const scopes = await staffScopes(tx, actor);
       let openReviews = 0;
       let openDisputes = 0;
+      let openCancellations = 0;
       let pendingMechanics = 0;
       let pendingProfiles = 0;
       if (scopes.includes('support')) {
-        const [counts] = await tx.query<Array<{ open_reviews: number; open_disputes: number }>>(
+        const [counts] = await tx.query<
+          Array<{ open_reviews: number; open_disputes: number; open_cancellations: number }>
+        >(
           `SELECT
              count(*) FILTER (WHERE kind = 'review' AND status = 'open')::int AS open_reviews,
-             count(*) FILTER (WHERE kind = 'dispute' AND status = 'open')::int AS open_disputes
+             count(*) FILTER (WHERE kind = 'dispute' AND status = 'open')::int AS open_disputes,
+             count(*) FILTER (WHERE kind = 'cancellation' AND status = 'open')::int AS open_cancellations
            FROM operations_cases`,
         );
         openReviews = counts?.open_reviews ?? 0;
         openDisputes = counts?.open_disputes ?? 0;
+        openCancellations = counts?.open_cancellations ?? 0;
         const [profiles] = await tx.query<Array<{ pending: number }>>(
           "SELECT count(*)::int AS pending FROM profile_change_requests WHERE status = 'pending'",
         );
@@ -67,13 +75,13 @@ export class OperationsService {
         );
         pendingMechanics = counts?.pending_mechanics ?? 0;
       }
-      return { openReviews, openDisputes, pendingMechanics, pendingProfiles };
+      return { openReviews, openDisputes, openCancellations, pendingMechanics, pendingProfiles };
     });
   }
 
   async queue(
     actor: string,
-    queue: 'mechanics' | 'disputes' | 'reports' | 'profiles',
+    queue: 'mechanics' | 'disputes' | 'cancellations' | 'reports' | 'profiles',
     status: string,
     after?: string,
   ) {
@@ -116,6 +124,36 @@ export class OperationsService {
           FROM profile_change_requests p JOIN users u ON u.id=p.user_id
           WHERE p.status=$1 AND ($2::uuid IS NULL OR p.id>$2) ORDER BY p.id LIMIT 26`,
             [status, after ?? null],
+          ),
+        );
+      if (queue === 'cancellations')
+        return page(
+          await tx.query<{ id: string }[]>(
+            `SELECT c.id,c.request_id,c.status,c.reason AS title,0 AS version,NULL AS detail,
+          s.service_type,s.cancelled_from,s.cancel_reason,s.accepted_at,s.cancelled_at,
+          v.label AS vehicle,v.registration_number,
+          cu.full_name AS customer_name,cu.phone AS customer_phone,
+          m.display_name AS mechanic_name,mu.phone AS mechanic_phone,
+          EXISTS(SELECT 1 FROM service_requests n WHERE n.vehicle_id=s.vehicle_id AND n.id<>s.id
+            AND n.created_at>=s.cancelled_at
+            AND n.created_at<=s.cancelled_at+$3*interval '1 minute') AS requested_again,
+          s.cancelled_at>now()-$3*interval '1 minute' AS still_waiting,
+          (SELECT count(*)::int FROM operations_cases oc JOIN service_requests os ON os.id=oc.request_id
+            WHERE oc.kind='cancellation' AND oc.status<>'dismissed' AND oc.id<>c.id
+              AND os.mechanic_id=s.mechanic_id) AS other_mechanic_flags,
+          (SELECT count(*)::int FROM operations_cases oc JOIN service_requests os ON os.id=oc.request_id
+            WHERE oc.kind='cancellation' AND oc.status<>'dismissed' AND oc.id<>c.id
+              AND os.mechanic_id=s.mechanic_id AND os.customer_id=s.customer_id) AS other_pair_flags,
+          (SELECT reason FROM operations_audit WHERE subject_id=c.id AND scope='support' ORDER BY id DESC LIMIT 1) AS last_reason
+          FROM operations_cases c
+          JOIN service_requests s ON s.id=c.request_id
+          JOIN vehicles v ON v.id=s.vehicle_id
+          JOIN users cu ON cu.id=s.customer_id
+          LEFT JOIN mechanics m ON m.user_id=s.mechanic_id
+          LEFT JOIN users mu ON mu.id=s.mechanic_id
+          WHERE c.kind='cancellation' AND c.status=$1 AND ($2::uuid IS NULL OR c.id>$2)
+          ORDER BY c.id LIMIT 26`,
+            [status, after ?? null, REPEAT_REQUEST_MINUTES],
           ),
         );
       return page(
@@ -260,10 +298,12 @@ export class OperationsService {
       [id],
     );
     if (!entry) throw new NotFoundException('Case not found.');
-    if (
-      entry.status !== 'open' ||
-      (entry.kind === 'dispute' ? action !== 'resolve' : !['hide', 'dismiss'].includes(action))
-    )
+    const allowed: Record<string, Command[]> = {
+      dispute: ['resolve'],
+      review: ['hide', 'dismiss'],
+      cancellation: ['resolve', 'dismiss'],
+    };
+    if (entry.status !== 'open' || !allowed[entry.kind]?.includes(action))
       throw new ConflictException('Refresh the case queue.');
     if (action === 'hide')
       await tx.query('UPDATE job_reviews SET published=false WHERE request_id=$1', [
