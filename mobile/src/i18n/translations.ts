@@ -109,6 +109,8 @@ export const english = {
   'mechanic.status_online': 'Status: Online',
   'mechanic.status_offline': 'Status: Offline',
   'mechanic.go_online': 'Go online',
+  'mechanic.location_sharing_notice':
+    'While you are online, Mistri shares your location, even when the app is in the background. Going offline stops it.',
   'mechanic.verification_pending': 'Your profile is awaiting staff verification.',
   'mechanic.verification_rejected':
     'Your application was not approved. Correct your details in your profile and send them again for review.',
@@ -128,7 +130,7 @@ export const english = {
     'Background location tracking requires a native Android or iOS build.',
   'mechanic.location_updated': 'Location updated',
   'mechanic.location_update_failed':
-    'Could not update location. Ensure permission is granted and you moved at least 50 m after 15 s.',
+    'Could not update location. Check that location is allowed, then try again in two minutes.',
   'mechanic.bg_notification_title': 'Mistri mechanic online',
   'mechanic.bg_notification_body': 'Sharing your latest location while you are available for jobs.',
   'mechanic.no_available_jobs': 'No open jobs near you right now.',
@@ -496,6 +498,8 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
   'mechanic.status_online': 'অবস্থা: অনলাইন',
   'mechanic.status_offline': 'অবস্থা: অফলাইন',
   'mechanic.go_online': 'অনলাইন হোন',
+  'mechanic.location_sharing_notice':
+    'অনলাইনে থাকাকালীন অ্যাপ ব্যাকগ্রাউন্ডে থাকলেও মিস্ত্রি আপনার অবস্থান শেয়ার করে। অফলাইন হলে এটি বন্ধ হয়।',
   'mechanic.verification_pending': 'আপনার প্রোফাইল যাচাইয়ের অপেক্ষায় আছে।',
   'mechanic.verification_rejected':
     'আপনার আবেদন অনুমোদিত হয়নি। তথ্য ঠিক করে আবার যাচাইয়ের জন্য পাঠান।',
@@ -516,7 +520,7 @@ export const bangla: Partial<Record<TranslationKey, string>> = {
     'ব্যাকগ্রাউন্ড অবস্থান ট্র্যাকিংয়ের জন্য অ্যান্ড্রয়েড বা আইওএস অ্যাপ প্রয়োজন।',
   'mechanic.location_updated': 'অবস্থান আপডেট হয়েছে',
   'mechanic.location_update_failed':
-    'অবস্থান আপডেট হয়নি। অনুমতি আছে কি না এবং ১৫ সেকেন্ড পর অন্তত ৫০ মিটার সরেছেন কি না দেখুন।',
+    'অবস্থান আপডেট হয়নি। অবস্থানের অনুমতি আছে কি না দেখুন, তারপর দুই মিনিট পর আবার চেষ্টা করুন।',
   'mechanic.bg_notification_title': 'মিস্ত্রি অনলাইনে আছেন',
   'mechanic.bg_notification_body': 'কাজের জন্য উপলব্ধ থাকাকালীন আপনার সর্বশেষ অবস্থান শেয়ার হচ্ছে।',
   'mechanic.no_available_jobs': 'এই মুহূর্তে আপনার কাছাকাছি কোনো খোলা কাজ নেই।',
