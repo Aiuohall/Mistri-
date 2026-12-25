@@ -4,6 +4,7 @@ import { appDataSource } from '../database/data-source';
 import type { JobEventsGateway } from '../job-engagement/job-events.gateway';
 import { JobOutbox } from '../job-engagement/job-outbox.service';
 import { MechanicProfile } from '../mechanics/mechanic-profile.entity';
+import { MechanicsService } from '../mechanics/mechanics.service';
 import { Vehicle } from '../vehicles/vehicle.entity';
 import { ServiceRequest } from './service-request.entity';
 import { ServiceRequestsService } from './service-requests.service';
@@ -121,6 +122,22 @@ integration('Nearby jobs with PostgreSQL/PostGIS', () => {
     const visible = await visibleTo(unlocatedMechanic);
     expect(visible.map((job) => job.id).sort()).toEqual([...jobs].sort());
     expect(visible.every((job) => job.distanceMeters === null)).toBe(true);
+  });
+
+  it('keeps a mechanic who is waiting in one place visible to customers', async () => {
+    const mechanicsService = new MechanicsService(db.getRepository(MechanicProfile));
+    const position = { latitude: 23.75, longitude: 90.4 };
+    const isVisible = async () =>
+      (await mechanicsService.findNearby({ ...position, radiusMeters: 1000 })).some(
+        (mechanic) => mechanic.userId === nearMechanic,
+      );
+
+    expect(await isVisible()).toBe(false);
+    await mechanicsService.updateLocation(nearMechanic, position);
+    expect(await isVisible()).toBe(true);
+    await expect(mechanicsService.updateLocation(nearMechanic, position)).rejects.toThrow(
+      '90 seconds in one place',
+    );
   });
 
   it('alerts the same online mechanics who can see the job', async () => {
