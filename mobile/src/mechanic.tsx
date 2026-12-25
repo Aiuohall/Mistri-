@@ -1006,6 +1006,15 @@ export function Mechanic({
                     {issueLabel(j.serviceType)}
                   </Text>
                 </View>
+                {j.distanceMeters !== undefined && (
+                  <View style={mechStyles.metaRow}>
+                    <Text style={mechStyles.metaChip}>
+                      {j.distanceMeters === null
+                        ? c('mechanic.distance_unknown')
+                        : `${c('mechanic.distance_about')} ${formatDistanceLabel(j.distanceMeters)}`}
+                    </Text>
+                  </View>
+                )}
                 <Text style={styles.bodyText}>{j.description}</Text>
                 <Button
                   title={c('mechanic.accept_job')}

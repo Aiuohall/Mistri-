@@ -193,7 +193,7 @@ it('handles HTTP 409 conflict when another mechanic already accepted a job', asy
       ui.getByText('This job was already accepted or closed. List refreshed.'),
     ).toBeOnTheScreen(),
   );
-  expect(ui.getByText('No open jobs available right now.')).toBeOnTheScreen();
+  expect(ui.getByText('No open jobs near you right now.')).toBeOnTheScreen();
 });
 
 it('reveals private pickup details on assigned jobs and confirms lifecycle transition', async () => {
@@ -214,7 +214,7 @@ it('reveals private pickup details on assigned jobs and confirms lifecycle trans
   });
 
   const ui = await renderMechanic(api);
-  await waitFor(() => expect(ui.getByText('No open jobs available right now.')).toBeOnTheScreen());
+  await waitFor(() => expect(ui.getByText('No open jobs near you right now.')).toBeOnTheScreen());
   await fireEvent.press(ui.getByRole('button', { name: 'Assigned jobs' }));
   await waitFor(() => expect(ui.getByText('assigned')).toBeOnTheScreen());
 
@@ -254,7 +254,7 @@ it('shows past completed and paid jobs in mechanic Job history', async () => {
   });
 
   const ui = await renderMechanic(api);
-  await waitFor(() => expect(ui.getByText('No open jobs available right now.')).toBeOnTheScreen());
+  await waitFor(() => expect(ui.getByText('No open jobs near you right now.')).toBeOnTheScreen());
   await fireEvent.press(ui.getByRole('button', { name: 'Job history' }));
 
   await waitFor(() => expect(ui.getByText('Work history')).toBeOnTheScreen());
@@ -273,7 +273,7 @@ it('lets a mechanic test and toggle incoming call alert sounds', async () => {
   });
 
   const ui = await renderMechanic(api);
-  await waitFor(() => expect(ui.getByText('No open jobs available right now.')).toBeOnTheScreen());
+  await waitFor(() => expect(ui.getByText('No open jobs near you right now.')).toBeOnTheScreen());
   await fireEvent.press(ui.getByRole('button', { name: 'Profile & status' }));
   await waitFor(() => expect(ui.getByText('Call alert sound: ON')).toBeOnTheScreen());
 
@@ -294,7 +294,7 @@ it('plays the alert sound and shows the call banner when a new open job arrives'
   });
 
   const ui = await renderMechanic(api);
-  await waitFor(() => expect(ui.getByText('No open jobs available right now.')).toBeOnTheScreen());
+  await waitFor(() => expect(ui.getByText('No open jobs near you right now.')).toBeOnTheScreen());
   expect(playIncomingJobAlert).not.toHaveBeenCalled();
 
   available = [availableJob];
@@ -363,4 +363,23 @@ it('shows a rejection that happens while the mechanic is online', async () => {
   } finally {
     jest.useRealTimers();
   }
+});
+
+it('shows how far away each available job is, and asks for a location when unknown', async () => {
+  const api = jest.fn(async (path: string) => {
+    if (path === '/mechanics/me') return { ...profile, isOnline: true };
+    if (path === '/service-requests/available')
+      return [
+        { ...availableJob, distanceMeters: 500 },
+        { ...availableJob, id: 'req-open-2', distanceMeters: 2500 },
+        { ...availableJob, id: 'req-open-3', distanceMeters: null },
+      ];
+    if (path === '/service-requests/assigned/me') return [];
+    throw new Error(`Unexpected ${path}`);
+  });
+
+  const ui = await renderMechanic(api);
+  await waitFor(() => expect(ui.getByText('About 500 m away')).toBeOnTheScreen());
+  expect(ui.getByText('About 2.5 km away')).toBeOnTheScreen();
+  expect(ui.getByText('Update your location to see the distance')).toBeOnTheScreen();
 });
