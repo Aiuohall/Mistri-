@@ -24,6 +24,7 @@ import { ReverifyMechanicOnIdentityChange1763730000000 } from './migrations/1763
 import { PinFunctionSearchPath1763740000000 } from './migrations/1763740000000-pin-function-search-path';
 import { AddProfileChangesAndAvatars1763750000000 } from './migrations/1763750000000-add-profile-changes-and-avatars';
 import { NotifyMechanicOnCancellation1763760000000 } from './migrations/1763760000000-notify-mechanic-on-cancellation';
+import { AddCancellationReview1763770000000 } from './migrations/1763770000000-add-cancellation-review';
 
 loadEnvironment();
 
@@ -55,6 +56,7 @@ export const appDataSource = new DataSource({
     PinFunctionSearchPath1763740000000,
     AddProfileChangesAndAvatars1763750000000,
     NotifyMechanicOnCancellation1763760000000,
+    AddCancellationReview1763770000000,
   ],
   migrationsTableName: 'typeorm_migrations',
   synchronize: false,
