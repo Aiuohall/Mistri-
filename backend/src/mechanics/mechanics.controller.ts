@@ -79,7 +79,7 @@ export class MechanicsController {
   @Roles(UserRole.MECHANIC)
   @UseGuards(RolesGuard)
   @ApiOperation({
-    summary: 'Update the signed-in mechanic location after moving at least 50 metres',
+    summary: 'Update the signed-in mechanic location after moving 50 metres or waiting 90 seconds',
   })
   @ApiBody({ type: UpdateMechanicLocationDto })
   @ApiOkResponse({ type: LocationUpdateResponse })

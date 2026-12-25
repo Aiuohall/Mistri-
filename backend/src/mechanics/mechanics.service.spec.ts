@@ -108,6 +108,7 @@ describe('MechanicsService', () => {
       userId,
       15,
       50,
+      90,
     ]);
   });
 
