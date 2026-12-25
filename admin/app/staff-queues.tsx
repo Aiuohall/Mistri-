@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { formatAuditAction, formatDhakaTime } from './audit-pdf';
-import { apiRequest } from './session';
+import { FilterForm, NavLink } from './console-client';
+import { apiGet, readPage } from './session';
 import { recordDecision } from './actions';
 
 export const queues = {
@@ -315,7 +316,7 @@ function AccountLinks({ item }: { item: Item }) {
       {people.map((person, index) => (
         <span key={person.label}>
           {index > 0 && ' · '}
-          <a href={'/ops?view=accounts&q=' + person.id}>{person.label}</a>
+          <NavLink href={'/ops?view=accounts&q=' + person.id}>{person.label}</NavLink>
         </span>
       ))}
     </p>
@@ -335,6 +336,14 @@ function actionsFor(view: CaseQueue, status: string) {
   if (view === 'cancellations') return ['resolve', 'dismiss'];
   return view === 'disputes' ? ['resolve'] : ['hide', 'dismiss'];
 }
+export function staffQueuePath(view: CaseQueue, status?: string, after?: string, search?: string) {
+  const { statuses } = queues[view];
+  const selected = status && statuses.some((s) => s === status) ? status : statuses[0];
+  const q = view === 'accounts' ? search : undefined;
+  const query = new URLSearchParams({ status: selected, ...(q ? { q } : {}) });
+  if (after) query.set('after', after);
+  return { selected, q, path: '/operations/' + view + '?' + query };
+}
 export async function StaffQueue({
   token,
   view,
@@ -349,22 +358,17 @@ export async function StaffQueue({
   search?: string;
 }) {
   const { title, statuses } = queues[view];
-  const selected = status && statuses.some((s) => s === status) ? status : statuses[0];
-  const q = view === 'accounts' ? search : undefined;
+  const { selected, q, path } = staffQueuePath(view, status, after, search);
   const base = '/ops?' + new URLSearchParams({ view, status: selected, ...(q ? { q } : {}) });
-  const query = new URLSearchParams({ status: selected, ...(q ? { q } : {}) });
-  if (after) query.set('after', after);
-  const response = await apiRequest(token, '/operations/' + view + '?' + query).catch(() => null);
-  const data: { items: Item[]; next: string | null } | null = response?.ok
-    ? await response.json()
-    : null;
+  const { data: body } = await apiGet(token, path);
+  const data = readPage<Item>(body);
   return (
     <section>
       <div className="heading">
         <h1>{title}</h1>
-        <a href={base}>Refresh</a>
+        <NavLink href={base}>Refresh</NavLink>
       </div>
-      <form action="/ops" className="filters" method="get">
+      <FilterForm>
         <input type="hidden" name="view" value={view} />
         <label>
           Status
@@ -383,7 +387,7 @@ export async function StaffQueue({
           </label>
         )}
         <button className="secondary">Apply filter</button>
-      </form>
+      </FilterForm>
       {!data ? (
         <p role="alert">Unable to load the queue. Check your staff access and refresh.</p>
       ) : !data.items.length ? (
@@ -421,8 +425,8 @@ export async function StaffQueue({
         </ul>
       )}
       <nav className="paging" aria-label="Queue pages">
-        {after && <a href={base}>First page</a>}
-        {data?.next && <a href={base + '&after=' + data.next}>Next 25 →</a>}
+        {after && <NavLink href={base}>First page</NavLink>}
+        {data?.next && <NavLink href={base + '&after=' + data.next}>Next 25 →</NavLink>}
       </nav>
     </section>
   );
@@ -450,8 +454,8 @@ export async function Audit({
   const selected = scope && scopes.includes(scope) ? scope : scopes[0];
   const query = new URLSearchParams({ scope: selected });
   if (before) query.set('before', before);
-  const res = await apiRequest(token, '/operations/audit?' + query).catch(() => null);
-  const data: { items: Event[]; next: string | null } | null = res?.ok ? await res.json() : null;
+  const res = await apiGet(token, '/operations/audit?' + query);
+  const data = readPage<Event>(res.data);
   const exportQuery = new URLSearchParams(query);
   if (data?.items.length) exportQuery.set('ids', data.items.map((event) => event.id).join(','));
   const pdfExportQuery = new URLSearchParams(exportQuery);
@@ -471,18 +475,18 @@ export async function Audit({
           </div>
         )}
       </div>
-      <form action="/ops" method="get" className="filters">
+      <FilterForm>
         <input name="view" type="hidden" value="audit" />
         <label>
           Permission
-          <select name="scope" defaultValue={selected}>
+          <select key={selected} name="scope" defaultValue={selected}>
             {scopes.map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>
         </label>
         <button className="secondary">Apply filter</button>
-      </form>
+      </FilterForm>
       {!data ? (
         <p role="alert">Unable to load audit history. Refresh to try again.</p>
       ) : !data.items.length ? (
@@ -502,9 +506,11 @@ export async function Audit({
         </ul>
       )}
       <nav className="paging" aria-label="Audit pages">
-        {before && <a href={'/ops?view=audit&scope=' + selected}>First page</a>}
+        {before && <NavLink href={'/ops?view=audit&scope=' + selected}>First page</NavLink>}
         {data?.next && (
-          <a href={'/ops?view=audit&scope=' + selected + '&before=' + data.next}>Older entries →</a>
+          <NavLink href={'/ops?view=audit&scope=' + selected + '&before=' + data.next}>
+            Older entries →
+          </NavLink>
         )}
       </nav>
     </section>

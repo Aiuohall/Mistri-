@@ -45,28 +45,13 @@ export async function signIn(form: FormData) {
   }).catch(() => null);
   if (!response || response.status >= 500) redirect('/ops?notice=unavailable');
   if (!response.ok) redirect('/ops?notice=credentials');
-  const session = await response.json();
-  if (typeof session.access_token !== 'string' || !Number.isFinite(session.expires_in))
+  const session = await response.json().catch(() => null);
+  if (typeof session?.access_token !== 'string' || !Number.isFinite(session.expires_in))
     redirect('/ops?notice=unavailable');
   const check = await apiRequest(session.access_token, '/auth/admin/check').catch(() => null);
   if (!check || check.status >= 500) redirect('/ops?notice=unavailable');
   if (!check.ok) redirect('/ops?notice=denied');
   await saveSession(session.access_token, session.expires_in);
-  redirect('/ops');
-}
-
-export async function signOut() {
-  const token = await sessionToken();
-  await removeSession();
-  if (token && authUrl && publishableKey) {
-    await fetch(new URL('/auth/v1/logout?scope=local', authUrl), {
-      method: 'POST',
-      headers: { apikey: publishableKey, Authorization: 'Bearer ' + token },
-      cache: 'no-store',
-      redirect: 'error',
-      signal: AbortSignal.timeout(5000),
-    }).catch(() => null);
-  }
   redirect('/ops');
 }
 
