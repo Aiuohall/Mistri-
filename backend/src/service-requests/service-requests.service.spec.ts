@@ -206,13 +206,15 @@ describe('ServiceRequestsService', () => {
       setupMechanicsRepository() as unknown as Repository<MechanicProfile>,
     );
 
-    await expect(service.cancel(customerId, requestId)).resolves.toMatchObject({
+    await expect(service.cancel(customerId, requestId, 'other')).resolves.toMatchObject({
       status: 'cancelled',
     });
     expect(requestsRepository.query.mock.calls[0]?.[1]).toEqual([
       requestId,
       customerId,
       ['open', 'assigned', 'en_route', 'arrived', 'in_progress'],
+      'other',
+      200,
     ]);
   });
 
