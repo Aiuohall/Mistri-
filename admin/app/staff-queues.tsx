@@ -11,6 +11,11 @@ export const queues = {
   },
   jobs: { title: 'Service requests', scope: 'support' },
   disputes: { title: 'Disputes', scope: 'support', statuses: ['open', 'resolved'] },
+  cancellations: {
+    title: 'Cancelled jobs',
+    scope: 'support',
+    statuses: ['open', 'resolved', 'dismissed'],
+  },
   reports: { title: 'Review reports', scope: 'support', statuses: ['open', 'hidden', 'dismissed'] },
   profiles: {
     title: 'Profile changes',
@@ -20,7 +25,7 @@ export const queues = {
   transfers: { title: 'Wallet top-ups', scope: 'finance' },
 } as const;
 export type QueueName = keyof typeof queues;
-type CaseQueue = 'mechanics' | 'disputes' | 'reports' | 'profiles';
+type CaseQueue = 'mechanics' | 'disputes' | 'cancellations' | 'reports' | 'profiles';
 type Item = {
   id: string;
   title: string;
@@ -30,6 +35,30 @@ type Item = {
   request_id?: string;
   user_id?: string;
   last_reason?: string;
+} & Partial<Cancellation>;
+type Cancellation = {
+  service_type: string;
+  cancelled_from: string | null;
+  cancel_reason: string | null;
+  accepted_at: string | null;
+  cancelled_at: string;
+  vehicle: string;
+  registration_number: string | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  mechanic_name: string | null;
+  mechanic_phone: string | null;
+  requested_again: boolean;
+  still_waiting: boolean;
+  other_mechanic_flags: number;
+  other_pair_flags: number;
+};
+const cancelReasons: Record<string, string> = {
+  mechanic_asked: 'The mechanic asked me to cancel',
+  taking_too_long: 'It is taking too long',
+  price_too_high: 'The price is too high',
+  no_longer_needed: 'I no longer need help',
+  other: 'Another reason',
 };
 const labels: Record<string, string> = {
   verify: 'Verify mechanic',
@@ -43,6 +72,70 @@ const labels: Record<string, string> = {
   'approve-profile': 'Approve change',
   'reject-profile': 'Reject change',
 };
+const cancellationLabels: Record<string, string> = {
+  resolve: 'Reviewed: record the outcome',
+  dismiss: 'Dismiss: nothing wrong',
+};
+function Contact({
+  role,
+  name,
+  phone,
+}: {
+  role: string;
+  name?: string | null;
+  phone?: string | null;
+}) {
+  return (
+    <p>
+      {role}: <strong>{name || 'No name saved'}</strong> ·{' '}
+      {phone ? (
+        <a href={'tel:' + phone.replace(/[^+\d]/g, '')}>{phone}</a>
+      ) : (
+        'no phone number saved'
+      )}
+    </p>
+  );
+}
+function CancellationDetails({ item }: { item: Item }) {
+  if (!item.cancelled_at) return null;
+  const signal = item.requested_again
+    ? 'Customer may have had a problem: they asked for help with the same vehicle again.'
+    : item.still_waiting
+      ? 'Recent: the customer may still request help again.'
+      : 'Possible commission bypass: no new request for this vehicle within 30 minutes.';
+  const others = item.other_mechanic_flags ?? 0;
+  const pair = item.other_pair_flags ?? 0;
+  return (
+    <>
+      <p>
+        <strong>{signal}</strong>
+      </p>
+      <Contact role="Customer" name={item.customer_name} phone={item.customer_phone} />
+      <Contact role="Mechanic" name={item.mechanic_name} phone={item.mechanic_phone} />
+      <p>
+        Customer’s reason:{' '}
+        {item.cancel_reason
+          ? (cancelReasons[item.cancel_reason] ?? item.cancel_reason)
+          : 'not given (older app version)'}
+      </p>
+      <p>
+        {item.vehicle}
+        {item.registration_number && ' (' + item.registration_number + ')'} ·{' '}
+        {item.service_type?.replaceAll('_', ' ')} · cancelled {formatDhakaTime(item.cancelled_at)}
+        {item.cancelled_from && ' while ' + item.cancelled_from.replaceAll('_', ' ')}
+        {item.accepted_at && ' · accepted ' + formatDhakaTime(item.accepted_at)}
+      </p>
+      {others > 0 && (
+        <p>
+          <strong>
+            {others} other flagged cancellation{others === 1 ? '' : 's'} for this mechanic
+            {pair > 0 && ', ' + pair + ' with this same customer'}
+          </strong>
+        </p>
+      )}
+    </>
+  );
+}
 export function DecisionForm({
   id,
   version = 0,
@@ -71,7 +164,7 @@ export function DecisionForm({
             </option>
             {actions.map((a) => (
               <option key={a} value={a}>
-                {labels[a]}
+                {(view === 'cancellations' && cancellationLabels[a]) || labels[a]}
               </option>
             ))}
           </select>
@@ -95,6 +188,7 @@ function actionsFor(view: CaseQueue, status: string) {
   }
   if (view === 'profiles') return status === 'pending' ? ['approve-profile', 'reject-profile'] : [];
   if (status !== 'open') return [];
+  if (view === 'cancellations') return ['resolve', 'dismiss'];
   return view === 'disputes' ? ['resolve'] : ['hide', 'dismiss'];
 }
 export async function StaffQueue({
@@ -148,6 +242,7 @@ export async function StaffQueue({
                 <span>{item.status}</span>
               </div>
               {item.detail && <p>{item.detail}</p>}
+              <CancellationDetails item={item} />
               <div className="meta">
                 {item.request_id
                   ? 'Request ' + item.request_id

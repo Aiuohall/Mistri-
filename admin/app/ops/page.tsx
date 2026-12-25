@@ -55,6 +55,7 @@ export default async function OperationsConsole({ searchParams }: { searchParams
   const alerts: {
     openReviews: number;
     openDisputes: number;
+    openCancellations?: number;
     pendingMechanics: number;
     pendingProfiles?: number;
   } = alertsResponse?.ok
@@ -63,12 +64,18 @@ export default async function OperationsConsole({ searchParams }: { searchParams
   const alertCounts: Partial<Record<QueueName, number>> = {
     mechanics: alerts.pendingMechanics,
     disputes: alerts.openDisputes,
+    cancellations: alerts.openCancellations ?? 0,
     reports: alerts.openReviews,
     profiles: alerts.pendingProfiles ?? 0,
   };
   const alertLinks = [
     { count: alerts.openReviews, href: '/ops?view=reports&status=open', one: 'review alert' },
     { count: alerts.openDisputes, href: '/ops?view=disputes&status=open', one: 'open dispute' },
+    {
+      count: alerts.openCancellations ?? 0,
+      href: '/ops?view=cancellations&status=open',
+      one: 'cancelled job',
+    },
     {
       count: alerts.pendingMechanics,
       href: '/ops?view=mechanics&status=pending',
