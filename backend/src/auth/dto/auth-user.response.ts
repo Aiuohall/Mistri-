@@ -1,7 +1,7 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 import { UserRole } from '../../users/user-role.enum';
-import type { ProfileChange } from '../../users/users.service';
+import type { DuePenalty, ProfileChange } from '../../users/users.service';
 
 export class AuthUserResponse {
   @ApiProperty()
@@ -34,4 +34,10 @@ export class AuthUserResponse {
     example: { fullName: 'Rahim Uddin', phone: null, status: 'pending' },
   })
   profileChange?: ProfileChange | null;
+
+  @ApiPropertyOptional({
+    description: 'Unpaid penalties, with amounts in paisa',
+    example: [{ id: '6f0c6a52-0000-4000-8000-000000000000', amount: 50000, reason: 'Bypass' }],
+  })
+  penalties?: DuePenalty[];
 }

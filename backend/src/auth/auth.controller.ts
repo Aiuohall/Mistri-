@@ -136,6 +136,7 @@ export class AuthController {
       ...user,
       walletSandbox: user.role === UserRole.MECHANIC && sandboxRate() !== null,
       profileChange: await this.usersService.latestProfileChange(user.id),
+      penalties: await this.usersService.duePenalties(user.id),
     };
   }
 }
