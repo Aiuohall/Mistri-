@@ -7,6 +7,7 @@ import { Customer } from '../src/customer';
 import { AppLocaleProvider } from '../src/i18n/app-locale';
 import { Mechanic } from '../src/mechanic';
 import { pickAvatar } from '../src/avatar';
+import { TERMS_VERSION } from '../src/terms';
 
 jest.mock('../src/auth', () => ({
   apiUrl: 'https://api.example.com',
@@ -468,6 +469,17 @@ it('guides a newly verified user through Customer vs Mechanic onboarding', async
   );
   await fireEvent.changeText(ui.getByLabelText('NID or Trade License number'), '1994261234567');
   await fireEvent.changeText(ui.getByLabelText('Years of experience'), '6');
+  await fireEvent.press(ui.getByRole('button', { name: 'Continue' }));
+
+  expect(ui.getByText('Terms and Conditions')).toBeOnTheScreen();
+  expect(ui.getByText('For mechanics')).toBeOnTheScreen();
+  expect(ui.queryByText('For vehicle owners')).toBeNull();
+  expect(ui.getByText(/suspend your account or ban it for life/)).toBeOnTheScreen();
+  expect(ui.getByRole('button', { name: 'Submit for approval' })).toBeDisabled();
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+  await fireEvent.press(
+    ui.getByRole('checkbox', { name: 'I have read and agree to these Terms and Conditions' }),
+  );
   await fireEvent.press(ui.getByRole('button', { name: 'Submit for approval' }));
 
   await waitFor(() => expect(ui.getByText('Mechanic area')).toBeOnTheScreen());
@@ -475,6 +487,33 @@ it('guides a newly verified user through Customer vs Mechanic onboarding', async
     'https://api.example.com/auth/onboarding',
     expect.objectContaining({ method: 'POST' }),
   );
+  const sent = fetchMock.mock.calls.find(([url]) => String(url).endsWith('/auth/onboarding'));
+  expect(JSON.parse(String(sent?.[1]?.body))).toMatchObject({
+    role: 'mechanic',
+    acceptedTermsVersion: TERMS_VERSION,
+  });
+});
+
+it('shows vehicle owners their own terms and keeps the form when they go back', async () => {
+  fetchMock.mockResolvedValueOnce({
+    ok: true,
+    json: async () => ({ role: 'customer', onboardingCompleted: false }),
+  });
+  const ui = await account();
+  await waitFor(() => expect(ui.getByText('Set up your Mistri account')).toBeOnTheScreen());
+  await fireEvent.press(ui.getByRole('button', { name: 'Continue' }));
+  await fireEvent.press(ui.getByRole('button', { name: 'Continue' }));
+  expect(ui.getByText('Please fill in all required fields accurately.')).toBeOnTheScreen();
+
+  await fireEvent.changeText(ui.getByLabelText('Full name'), 'Nadia Islam');
+  await fireEvent.changeText(ui.getByLabelText('Mobile number (e.g. 017XXXXXXXX)'), '01712345678');
+  await fireEvent.changeText(ui.getByLabelText('City / Area (e.g. Dhanmondi, Dhaka)'), 'Dhaka');
+  await fireEvent.press(ui.getByRole('button', { name: 'Continue' }));
+  expect(ui.getByText('For vehicle owners')).toBeOnTheScreen();
+  expect(ui.queryByText('For mechanics')).toBeNull();
+
+  await fireEvent.press(ui.getByRole('button', { name: 'Back' }));
+  expect(ui.getByLabelText('Full name').props.value).toBe('Nadia Islam');
 });
 
 it('recovers automatically when /auth/me hits a cold-start 503 on first open', async () => {
