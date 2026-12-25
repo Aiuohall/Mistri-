@@ -276,14 +276,21 @@ export async function recordDecision(form: FormData) {
   const token = await sessionToken();
   if (!token) redirect('/ops?notice=expired');
   const view = String(form.get('view'));
-  if (!['jobs', 'mechanics', 'reports', 'disputes', 'cancellations', 'profiles'].includes(view))
+  if (
+    !['jobs', 'mechanics', 'accounts', 'reports', 'disputes', 'cancellations', 'profiles'].includes(
+      view,
+    )
+  )
     redirect('/ops?notice=invalid');
+  const taka = form.get('amount');
+  const account = String(form.get('account') ?? '');
   const id = encodeURIComponent(String(form.get('id')));
   const result = await apiRequest(token, '/operations/decisions/' + id, {
     action: form.get('action'),
     version: Number(form.get('version')),
     commandId: form.get('commandId'),
     reason: String(form.get('reason') ?? '').trim(),
+    ...(taka === null ? {} : { amount: Math.round(Number(taka) * 100) }),
   }).catch(() => null);
   if (result?.status === 401) {
     await removeSession();
@@ -298,5 +305,11 @@ export async function recordDecision(form: FormData) {
         : result?.status === 400
           ? 'invalid'
           : 'unconfirmed';
-  redirect('/ops?view=' + view + '&notice=' + notice);
+  redirect(
+    '/ops?view=' +
+      view +
+      '&notice=' +
+      notice +
+      (account ? '&q=' + encodeURIComponent(account) : ''),
+  );
 }

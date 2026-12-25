@@ -93,6 +93,7 @@ export default async function OperationsConsole({ searchParams }: { searchParams
   const view =
     params.view === 'audit' ? 'audit' : (allowed.find((key) => params.view === key) ?? allowed[0]);
   const status = typeof params.status === 'string' ? params.status : undefined;
+  const search = typeof params.q === 'string' ? params.q.trim().slice(0, 120) : undefined;
   const after = typeof params.after === 'string' ? params.after : undefined;
   const forgotMode = params.mode === 'forgot';
   return (
@@ -168,7 +169,13 @@ export default async function OperationsConsole({ searchParams }: { searchParams
                     after={after}
                   />
                 ) : (
-                  <StaffQueue token={token} view={view} status={status} after={after} />
+                  <StaffQueue
+                    token={token}
+                    view={view}
+                    status={status}
+                    after={after}
+                    search={search}
+                  />
                 )}
               </>
             )}
