@@ -42,7 +42,11 @@ export class UsersService {
   }
 
   async assertAccountActive(userId: string): Promise<void> {
-    const tombstoneStatus = await this.readDeletionStatus(userId);
+    // Side by side, because this runs before every request.
+    const [tombstoneStatus, authActive] = await Promise.all([
+      this.readDeletionStatus(userId),
+      this.isActiveInAuth(userId),
+    ]);
     if (tombstoneStatus.tombstoned || tombstoneStatus.softDeleted) {
       throw new UnauthorizedException('This account has been permanently deleted.');
     }
@@ -55,9 +59,15 @@ export class UsersService {
       });
     }
 
-    if (await this.hasReadableAuthUsersTable()) {
-      const rows = (await this.usersRepository.manager.query(
-        `
+    if (!authActive) {
+      throw new UnauthorizedException('Account no longer exists or session was revoked.');
+    }
+  }
+
+  private async isActiveInAuth(userId: string): Promise<boolean> {
+    if (!(await this.hasReadableAuthUsersTable())) return true;
+    const rows = (await this.usersRepository.manager.query(
+      `
         SELECT EXISTS(
           SELECT 1
           FROM auth.users
@@ -66,13 +76,10 @@ export class UsersService {
             AND (banned_until IS NULL OR banned_until <= NOW())
         ) AS active
         `,
-        [userId],
-      )) as Array<{ active?: boolean }>;
+      [userId],
+    )) as Array<{ active?: boolean }>;
 
-      if (rows[0]?.active !== true) {
-        throw new UnauthorizedException('Account no longer exists or session was revoked.');
-      }
-    }
+    return rows[0]?.active === true;
   }
 
   async getOrCreateFromIdentity(identity: AuthenticatedIdentity): Promise<User> {

@@ -57,39 +57,18 @@ export class OperationsService {
   ) {}
 
   async alerts(actor: string) {
-    return this.db.transaction(async (tx) => {
-      const scopes = await staffScopes(tx, actor);
-      let openReviews = 0;
-      let openDisputes = 0;
-      let openCancellations = 0;
-      let pendingMechanics = 0;
-      let pendingProfiles = 0;
-      if (scopes.includes('support')) {
-        const [counts] = await tx.query<
-          Array<{ open_reviews: number; open_disputes: number; open_cancellations: number }>
-        >(
-          `SELECT
-             count(*) FILTER (WHERE kind = 'review' AND status = 'open')::int AS open_reviews,
-             count(*) FILTER (WHERE kind = 'dispute' AND status = 'open')::int AS open_disputes,
-             count(*) FILTER (WHERE kind = 'cancellation' AND status = 'open')::int AS open_cancellations
-           FROM operations_cases`,
-        );
-        openReviews = counts?.open_reviews ?? 0;
-        openDisputes = counts?.open_disputes ?? 0;
-        openCancellations = counts?.open_cancellations ?? 0;
-        const [profiles] = await tx.query<Array<{ pending: number }>>(
-          "SELECT count(*)::int AS pending FROM profile_change_requests WHERE status = 'pending'",
-        );
-        pendingProfiles = profiles?.pending ?? 0;
-      }
-      if (scopes.includes('verification')) {
-        const [counts] = await tx.query<Array<{ pending_mechanics: number }>>(
-          "SELECT count(*)::int AS pending_mechanics FROM mechanics WHERE verification = 'pending'",
-        );
-        pendingMechanics = counts?.pending_mechanics ?? 0;
-      }
-      return { openReviews, openDisputes, openCancellations, pendingMechanics, pendingProfiles };
-    });
+    const scopes = await staffScopes(this.db.manager, actor);
+    const [counts] = await this.db.query<Record<string, number>[]>(
+      `SELECT c.reviews AS "openReviews",c.disputes AS "openDisputes",c.cancellations AS "openCancellations",
+         (SELECT count(*)::int FROM mechanics WHERE $2 AND verification='pending') AS "pendingMechanics",
+         (SELECT count(*)::int FROM profile_change_requests WHERE $1 AND status='pending') AS "pendingProfiles"
+       FROM (SELECT count(*) FILTER (WHERE kind='review')::int AS reviews,
+           count(*) FILTER (WHERE kind='dispute')::int AS disputes,
+           count(*) FILTER (WHERE kind='cancellation')::int AS cancellations
+         FROM operations_cases WHERE $1 AND status='open') c`,
+      [scopes.includes('support'), scopes.includes('verification')],
+    );
+    return counts;
   }
 
   async queue(
